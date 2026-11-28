@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1b1a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Homebase">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <title>Homebase</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="mock-banner" class="banner" data-i18n-html="banner_mock" hidden></div>
+
+  <main>
+    <!-- Chat -->
+    <section id="page-chat" class="page active">
+      <header class="top">
+        <button id="think-btn" class="think-chip" type="button" aria-haspopup="true">💭 <span id="think-label"></span></button>
+        <h1 id="assistant-title">Homi</h1><span class="sub" id="chat-sub"></span>
+        <div id="think-menu" class="think-menu" hidden>
+          <p class="think-title" id="think-title"></p>
+          <button type="button" data-level="off"><b data-i18n="think_off"></b><span data-i18n="think_off_hint"></span></button>
+          <button type="button" data-level="low"><b data-i18n="think_low"></b><span data-i18n="think_low_hint"></span></button>
+          <button type="button" data-level="medium"><b data-i18n="think_medium"></b><span data-i18n="think_medium_hint"></span></button>
+          <button type="button" data-level="high"><b data-i18n="think_high"></b><span data-i18n="think_high_hint"></span></button>
+          <p class="muted small" data-i18n="think_note"></p>
+        </div>
+      </header>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="photo-preview" class="photo-preview" hidden>
+        <img alt=""><button type="button" id="photo-clear" data-i18n-aria="delete">✕</button>
+        <span class="muted small" data-i18n="photo_hint"></span>
+      </div>
+      <form id="composer" class="composer">
+        <label class="attach" data-i18n-aria="attach_photo"><input type="file" id="photo-input" accept="image/*" hidden>📷</label>
+        <textarea id="input" rows="1" data-i18n-ph="input_ph" autocomplete="off"></textarea>
+        <button id="send" type="submit" data-i18n-aria="send">↑</button>
+      </form>
+    </section>
+
+    <!-- Today -->
+    <section id="page-today" class="page cal-page">
+      <div class="gcal-head">
+        <b id="cal-title"></b>
+        <button type="button" id="cal-today" data-i18n="today"></button>
+        <button type="button" id="cal-prev" data-i18n-aria="prev_month">‹</button>
+        <button type="button" id="cal-next" data-i18n-aria="next_month">›</button>
+      </div>
+      <div class="gcal-week" id="cal-week"></div>
+      <div class="gcal-grid" id="cal-days"></div>
+      <div class="gcal-bottom">
+        <button type="button" class="gcal-todo" id="cal-todo-card"><b data-i18n="todos_box"></b>
+          <span class="cnt" id="cal-todo-cnt">0</span><span class="next" id="cal-todo-next"></span><span>›</span></button>
+        <button type="button" class="gcal-fab" id="cal-fab" data-i18n-aria="add">＋</button>
+      </div>
+
+      <!-- a day (or the todo list), pulled up from the bottom -->
+      <div class="cal-sheet" id="cal-sheet" hidden>
+        <div class="scrim" data-close></div>
+        <div class="daysheet">
+          <div class="grab" data-close></div>
+          <h2 id="sheet-title"></h2>
+          <div id="sheet-body"></div>
+          <form id="sheet-add" class="stack-form sheet-add" autocomplete="off">
+            <span class="seg" id="add-kind">
+              <button type="button" data-kind="event" class="on" data-i18n="kind_event"></button>
+              <button type="button" data-kind="todo" data-i18n="kind_todo"></button></span>
+            <input id="add-title" data-i18n-ph="title_ph">
+            <div class="row"><input id="add-date" type="date"><input id="add-time" type="time"></div>
+            <select id="add-repeat">
+              <option value="" data-i18n="no_repeat"></option>
+              <option value="FREQ=DAILY" data-i18n="every_day"></option>
+              <option value="FREQ=WEEKLY" data-i18n="every_week"></option>
+            </select>
+            <p class="muted small" id="add-hint"></p>
+            <button type="submit" data-i18n="add"></button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Memory -->
+    <section id="page-memory" class="page">
+      <header class="top"><h1 data-i18n="memory"></h1><span class="sub" id="mem-sub"></span></header>
+      <div class="scroll">
+        <div class="card" id="review-card">
+          <div class="card-head"><h2 data-i18n="waiting_review"></h2>
+            <button class="ghost small" id="summarize-btn" data-i18n="organize_now"></button></div>
+          <p class="muted small" data-i18n="review_hint"></p>
+          <div id="pending"></div>
+        </div>
+        <div class="card">
+          <h2 data-i18n="always_in_mind"></h2>
+          <p class="muted small" data-i18n="always_hint"></p>
+          <ul id="mem-always" class="list"></ul>
+        </div>
+        <div class="card">
+          <h2 data-i18n="recalled"></h2>
+          <ul id="mem-recall" class="list"></ul>
+        </div>
+        <form id="mem-form" class="stack-form card">
+          <h2 data-i18n="tell_me"></h2>
+          <textarea id="mem-content" rows="2" data-i18n-ph="mem_ph"></textarea>
+          <div class="row">
+            <select id="mem-kind"><option value="recall" data-i18n="kind_recall"></option>
+              <option value="always" data-i18n="kind_always"></option></select>
+            <button type="submit" data-i18n="save"></button>
+          </div>
+        </form>
+        <p class="muted small" id="mem-stats"></p>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="page-settings" class="page">
+      <header class="top"><h1 data-i18n="settings"></h1><span class="sub" id="version"></span></header>
+      <div class="scroll">
+        <form id="settings-form" class="card stack-form">
+          <label><span data-i18n="language"></span><select name="language" id="lang-pick"></select></label>
+          <label><span data-i18n="assistant_name"></span><input name="assistant_name"></label>
+          <label><span data-i18n="your_name"></span><input name="user_name" data-i18n-ph="optional"></label>
+          <label><span data-i18n="tone"></span><input name="tone"></label>
+          <label><span data-i18n="timezone"></span><select name="timezone" id="tz-pick"></select></label>
+          <label><span data-i18n="chat_model"></span>
+            <select class="model-pick" data-for="chat_model"></select>
+            <input name="chat_model" data-i18n-ph="model_id_ph" hidden></label>
+          <label><span><span data-i18n="bg_model"></span> <span class="muted small" data-i18n="bg_hint"></span></span>
+            <select class="model-pick" data-for="worker_model"></select>
+            <input name="worker_model" data-i18n-ph="model_id_ph" hidden></label>
+          <p class="muted small" id="model-note"></p>
+          <label><span data-i18n="history_turns"></span><input name="history_turns" type="number" min="2" max="40"></label>
+          <button type="submit" data-i18n="save"></button>
+          <span class="muted small" id="settings-saved"></span>
+        </form>
+        <div class="card pro-card">
+          <h2 data-i18n="pro_title"></h2>
+          <form id="pro-form" class="stack-form" autocomplete="off">
+            <label class="switch-row"><span><b data-i18n="rem_label"></b><span class="muted small" data-i18n="rem_hint"></span></span>
+              <input type="checkbox" name="reminders"></label>
+            <label class="switch-row"><span><b id="pro-label"></b><span class="muted small" id="pro-hint"></span></span>
+              <input type="checkbox" name="proactive"></label>
+            <div class="row3">
+              <label><span data-i18n="pro_max"></span><input name="proactive_max" type="number" min="1" max="10"></label>
+              <label><span data-i18n="quiet_from"></span><input name="quiet_start" type="time"></label>
+              <label><span data-i18n="quiet_to"></span><input name="quiet_end" type="time"></label>
+            </div>
+            <p class="muted small" data-i18n="quiet_hint"></p>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small" id="pro-saved"></span></div>
+          </form>
+          <h3 data-i18n="notif_title"></h3>
+          <p class="muted small" id="notif-status"></p>
+          <div class="row">
+            <button class="primary" id="notif-btn" type="button"></button>
+            <button class="ghost" id="notif-test" type="button" data-i18n="notif_test" hidden></button>
+          </div>
+        </div>
+        <div class="card cal-card">
+          <h2 data-i18n="calendars"></h2>
+
+          <h3 data-i18n="sub_title"></h3>
+          <p class="muted small" data-i18n="sub_hint"></p>
+          <button class="primary" id="sub-btn" type="button" data-i18n="sub_show"></button>
+          <div id="sub-box" hidden>
+            <div class="qr" id="sub-qr"></div>
+            <a class="ghost sub-link" id="sub-link" data-i18n="sub_tap"></a>
+            <p class="muted small" data-i18n="sub_notes"></p>
+            <button class="ghost small" id="sub-rotate" type="button" data-i18n="sub_rotate"></button>
+          </div>
+
+          <details class="cal-advanced">
+            <summary data-i18n="cal_advanced"></summary>
+            <form id="cal-form" class="stack-form" autocomplete="off">
+              <label><span><span data-i18n="google_link"></span> <span class="muted small" id="g-state"></span></span>
+                <textarea name="google_ics_urls" rows="2" data-i18n-ph="google_link_ph"></textarea></label>
+              <p class="muted small" data-i18n="google_help"></p>
+              <label><span><span data-i18n="apple_id"></span> <span class="muted small" id="a-state"></span></span>
+                <input name="icloud_user" type="email" autocapitalize="off" placeholder="name@icloud.com"></label>
+              <label><span data-i18n="apple_pw"></span>
+                <input name="icloud_app_password" type="password" autocomplete="new-password" data-i18n-ph="apple_pw_ph"></label>
+              <p class="muted small" data-i18n="apple_help"></p>
+              <div class="row"><button type="submit" data-i18n="save"></button>
+                <button class="ghost" id="sync-btn" type="button" data-i18n="sync_now"></button></div>
+              <p class="muted small" id="cal-status"></p>
+            </form>
+          </details>
+        </div>
+        <div class="card">
+          <h2 data-i18n="usage_7d"></h2>
+          <div id="usage" class="small"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-page="chat" class="active"><span>💬</span><b data-i18n="tab_chat"></b><i class="badge dot" id="chat-badge" hidden></i></button>
+    <button data-page="today"><span>📅</span><b data-i18n="tab_today"></b></button>
+    <button data-page="memory"><span>🧠</span><b data-i18n="tab_memory"></b><i class="badge" id="mem-badge" hidden></i></button>
+    <button data-page="settings"><span>⚙️</span><b data-i18n="tab_settings"></b></button>
+  </nav>
+
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
