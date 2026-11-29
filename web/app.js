@@ -146,7 +146,7 @@ function renderMsg(m) {
   else if (m.role === "notice") noticeRow(m.content);
   else if (m.error) errorBubble(m.error.split(": ").slice(1).join(": "));
   else if (m.image) photoBubble(`/uploads/${m.image}`, m.content);
-  else if (m.content) bubble(m.role, m.content);
+  else if (m.content) bubble(m.role, m.content, m.call_id ? "on-call" : "");
 }
 
 let lastMsgId = 0;
@@ -657,7 +657,7 @@ $("#mem-form").addEventListener("submit", async (e) => {
 
 // ---------------------------------------------------------------- settings
 function fillPickers(s) {
-  const form = $("#settings-form");
+  const form = $("#model-form");
   // language
   $("#lang-pick").innerHTML = Object.entries(STATE.languages || { en: "English" })
     .map(([code, name]) => `<option value="${code}">${esc(name)}</option>`).join("");
@@ -730,25 +730,27 @@ $("#sync-btn").addEventListener("click", async (e) => {
 
 // ---- check-ins, reminders, notifications
 function fillPro(s) {
+  document.querySelector('[name="reminders"]').checked = s.reminders === "1";
   const f = $("#pro-form");
-  f.elements.reminders.checked = s.reminders === "1";
   f.elements.proactive.checked = s.proactive === "1";
   for (const k of ["proactive_max", "quiet_start", "quiet_end"]) f.elements[k].value = s[k];
   const model = (STATE.model_presets || []).find((m) => m.id === s.chat_model);
   $("#pro-label").textContent = t("pro_label", { name: STATE.assistant_name });
   $("#pro-hint").textContent = t("pro_hint", { model: model ? model.label : s.chat_model.split("/").pop() });
 }
+// on/off switches save as soon as they're tapped
+document.querySelectorAll("[data-autosave]").forEach((box) => box.addEventListener("change", async () => {
+  try {
+    const s = await api("/api/settings", { method: "PUT", body: { [box.name]: box.checked ? "1" : "0" } });
+    paintSummaries(s);
+    refreshState();
+  } catch (err) { box.checked = !box.checked; alert(err.message); }
+}));
 $("#pro-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target.elements;
-  try {
-    await api("/api/settings", { method: "PUT", body: { reminders: f.reminders.checked ? "1" : "0",
-      proactive: f.proactive.checked ? "1" : "0", proactive_max: f.proactive_max.value,
-      quiet_start: f.quiet_start.value, quiet_end: f.quiet_end.value } });
-    $("#pro-saved").textContent = t("saved");
-  } catch (err) { $("#pro-saved").textContent = err.message; }
-  setTimeout(() => ($("#pro-saved").textContent = ""), 1800);
-  refreshState();
+  await saveSettings(e.target, { proactive_max: f.proactive_max.value, quiet_start: f.quiet_start.value,
+                                 quiet_end: f.quiet_end.value });
 });
 
 const b64ToBytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4)), (c) => c.charCodeAt(0));
@@ -775,8 +777,10 @@ async function renderNotif() {
   btn.hidden = false;
   if (sub && Notification.permission === "granted") {
     st.textContent = t("notif_on", { n: info.devices }); btn.textContent = t("notif_disable"); btn.dataset.on = "1"; test.hidden = false;
+    SUM.notif = true; paintSummaries();
   } else {
     st.textContent = t("notif_off"); btn.textContent = t("notif_enable"); btn.dataset.on = "";
+    SUM.notif = false; paintSummaries();
   }
 }
 $("#notif-btn").addEventListener("click", async () => {
@@ -808,16 +812,37 @@ async function loadSettings() {
   const s = await api("/api/settings");
   renderCalCard(s);
   fillPro(s);
+  renderVoice(s).catch(() => {});
   renderNotif().catch((err) => ($("#notif-status").textContent = err.message));
-  const form = $("#settings-form");
-  for (const [k, v] of Object.entries(s)) if (form.elements[k] && form.elements[k].tagName === "INPUT") form.elements[k].value = v;
+  for (const form of [$("#settings-form"), $("#model-form")]) {
+    for (const [k, v] of Object.entries(s)) if (form.elements[k] && form.elements[k].tagName === "INPUT") form.elements[k].value = v;
+  }
   fillPickers(s);
+  paintSummaries(s);
   const { last_7_days: rows } = await api("/api/usage");
+  SUM.cost7 = rows.reduce((n, r) => n + (r.cost_usd || 0), 0);
+  paintSummaries();
   $("#usage").innerHTML = rows.length ? `<table class="usage"><tr><th>${t("usage_job")}</th><th>${t("usage_model")}</th>
       <th>${t("usage_calls")}</th><th>${t("usage_cost")}</th><th>${t("usage_avg")}</th></tr>` +
     rows.map((r) => `<tr><td>${esc(r.purpose)}</td><td>${esc((r.model || "").split("/").pop())}</td><td>${r.calls}</td>
       <td>${r.cost_usd != null ? "$" + r.cost_usd : "—"}</td><td>${r.avg_latency_ms != null ? (r.avg_latency_ms / 1000).toFixed(1) + "s" : "—"}</td></tr>`).join("") + "</table>"
     : `<p class="muted">${t("no_calls")}</p>`;
+  renderStats().catch(() => {});
+}
+
+async function renderStats() {
+  const s = await api("/api/stats?days=30");
+  const pct = (x) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+  const sec = (ms) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)}s`);
+  const usd = (x) => (x == null ? "—" : `$${x < 0.1 ? x.toFixed(4) : x.toFixed(2)}`);
+  const m = s.memory, c = s.checkins, f = s.first_token_ms, co = s.cost;
+  $("#my-stats").innerHTML = [
+    t("st_use", { days: s.active_days, msgs: s.messages }),
+    t("st_mem", { rate: pct(m.acceptance_rate), kept: m.accepted, skipped: m.rejected }),
+    t("st_pro", { rate: pct(c.reply_rate), sent: c.sent, answered: c.answered, quiet: c.sent_in_quiet_hours }),
+    t("st_speed", { median: sec(f.median), p90: sec(f.p90) }),
+    t("st_cost", { total: usd(co.total), turn: usd(co.per_turn), month: usd(co.per_month_projected) }),
+  ].map((x) => `<li>${esc(x)}</li>`).join("");
 }
 
 // switching language takes effect right away
@@ -828,15 +853,343 @@ $("#lang-pick").addEventListener("change", async (e) => {
   loadMessages();
 });
 
-$("#settings-form").addEventListener("submit", async (e) => {
+async function saveSettings(form, body) {
+  const msg = form.querySelector(".saved-msg");
+  try {
+    const s = await api("/api/settings", { method: "PUT", body: body || Object.fromEntries(new FormData(form).entries()) });
+    msg.textContent = t("saved");
+    paintSummaries(s);
+  } catch (err) { msg.textContent = err.message; }
+  setTimeout(() => (msg.textContent = ""), 1600);
+  await refreshState();
+}
+for (const id of ["#settings-form", "#model-form"]) {
+  $(id).addEventListener("submit", (e) => { e.preventDefault(); saveSettings(e.target); });
+}
+
+// ---- the section list: one open at a time, each row shows where things stand
+const SUM = { s: null, notif: null, cost7: null, voice: null };
+document.querySelectorAll("details.sec").forEach((d) => d.addEventListener("toggle", () => {
+  if (d.open) document.querySelectorAll("details.sec[open]").forEach((o) => { if (o !== d) o.open = false; });
+}));
+function paintSummaries(s) {
+  if (s) SUM.s = s;
+  s = SUM.s;
+  if (!s) return;
+  const on = (v) => t(v ? "on" : "off");
+  const tz = (STATE.timezones || []).find((z) => z.id === s.timezone);
+  $("#sec-me-title").textContent = t("sec_me", { name: s.assistant_name || "Homi" });
+  $("#st-me").textContent = [STATE.languages?.[s.language] || s.language, tz ? (LANG === "zh" ? tz.label_zh : tz.label_en).split(" —")[0] : s.timezone]
+    .filter(Boolean).join(" · ");
+  $("#st-remind").textContent = on(s.reminders === "1") + (SUM.notif == null ? "" : " · " + t(SUM.notif ? "notif_short_on" : "notif_short_off"));
+  $("#st-pro").textContent = s.proactive === "1" ? `${t("on")} · ${t("per_day", { n: s.proactive_max })}` : t("off");
+  const g = STATE.calendars?.google?.configured, a = STATE.calendars?.apple?.configured;
+  $("#st-cal").textContent = `Google ${g ? "✓" : "—"} · Apple ${a ? "✓" : "—"}`;
+  if (SUM.voice) $("#st-voice").textContent = SUM.voice;
+  const m = (STATE.model_presets || []).find((p) => p.id === s.chat_model);
+  $("#st-model").textContent = m ? m.label.replace(/^Claude /, "") : (s.chat_model || "").split("/").pop();
+  if (SUM.cost7 != null) $("#st-usage").textContent = t("cost_7d", { cost: SUM.cost7 === 0 ? "$0" : `$${SUM.cost7 < 0.1 ? SUM.cost7.toFixed(3) : SUM.cost7.toFixed(2)}` });
+}
+
+// ---------------------------------------------------------------- voice call
+// Listen → (Whisper on the computer | the browser's own recognition | typing) → spoken reply, sentence by sentence.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let C = null;                                   // the call in progress
+const callEl = $("#call");
+
+function callState(key) { if (C) { C.state = key; $("#call-state").textContent = t(`call_${key}`); callEl.dataset.state = key; } }
+function callLine(who, text) {
+  const el = document.createElement("div");
+  el.className = `call-line ${who}`;
+  el.textContent = text;
+  $("#call-log").appendChild(el);
+  $("#call-log").scrollTop = 1e9;
+  return el;
+}
+async function readSSE(res, onEvent) {
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 2);
+      if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)));
+    }
+  }
+}
+
+$("#call-btn").addEventListener("click", startCall);
+async function startCall() {
+  if (C) return;
+  // Unlock audio on iPhone: it only plays sound that starts from a tap, so prime both outputs now.
+  const player = new Audio();
+  player.playsInline = true;
+  player.src = URL.createObjectURL(toWav([new Float32Array(1600)], 16000));      // 0.1 s of silence
+  player.play().catch(() => {});
+  if (window.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(" "), { volume: 0 }));
+
+  const st = await api("/api/call");
+  const micOK = !!(navigator.mediaDevices?.getUserMedia && window.isSecureContext);
+  const mode = st.stt && micOK ? "whisper" : SR ? "browser" : "type";
+  callEl.hidden = false;
+  document.body.classList.add("in-call");
+  $("#call-log").innerHTML = "";
+  $("#call-name").textContent = STATE.assistant_name;
+  $("#call-avatar").textContent = (STATE.assistant_name || "H").slice(0, 1).toUpperCase();
+  $("#call-mode").textContent = t(`call_in_${mode}`) + (st.tts === "elevenlabs" ? " · ElevenLabs" : "");
+  $("#call-type").hidden = mode !== "type";
+  $("#call-mute").hidden = mode === "type";
+  C = { mode, player, queue: [], speaking: false, busy: false, muted: false, heard: -1, current: null,
+        silence: st.silence || 1.2, started: Date.now(), ended: false };
+  callState("connecting");
+  C.timer = setInterval(() => {
+    const s = Math.floor((Date.now() - C.started) / 1000);
+    $("#call-timer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  try {
+    const r = await api("/api/call/start", { method: "POST" });
+    C.id = r.id;
+    if (mode === "whisper") await startMic();
+    if (mode === "browser") setupRecognition();
+    enqueue(r.hello);
+  } catch (err) {
+    callLine("err", err.message);
+    callState("error");
+  }
+}
+
+// ---- speaking
+function enqueue(item) {
+  item.line = callLine("them", item.text);
+  if (item.audio) item.blob = fetch(item.audio).then((r) => (r.ok ? r.blob() : null)).catch(() => null);   // start fetching now
+  C.queue.push(item);
+  if (!C.speaking) playNext();
+}
+async function playNext() {
+  if (!C || C.ended) return;
+  const item = C.queue.shift();
+  if (!item) { C.speaking = false; if (!C.busy) listen(); return; }
+  C.speaking = true;
+  C.current = item;
+  callState("speaking");
+  item.line.classList.add("now");
+  const done = () => { item.line.classList.remove("now"); if (C && C.current === item) { C.heard = item.seq; C.current = null; playNext(); } };
+  const blob = item.blob ? await item.blob : null;
+  if (!C || C.current !== item) return;                  // hushed while fetching
+  if (blob) {
+    C.player.src = URL.createObjectURL(blob);
+    C.player.onended = done;
+    C.player.onerror = () => speak(item.text, done);
+    C.player.play().catch(() => speak(item.text, done));
+  } else speak(item.text, done);
+}
+function speak(text, done) {
+  if (!window.speechSynthesis) { setTimeout(done, 300); return; }
+  const zh = /[\u4e00-\u9fff]/.test(text);
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = zh ? "zh-CN" : "en-US";
+  u.rate = 1.02;
+  let finished = false;
+  const fin = () => { if (!finished) { finished = true; done(); } };
+  u.onend = fin; u.onerror = fin;
+  speechSynthesis.speak(u);
+  // Some browsers never fire "end". After a generous estimate, move on once the phone has gone quiet.
+  const est = 1500 + (zh ? text.length * 280 : text.split(/\s+/).length * 450);
+  const check = () => { if (finished) return; if (speechSynthesis.speaking) setTimeout(check, 300); else fin(); };
+  setTimeout(check, est);
+}
+function stopSpeaking() {
+  C.queue = [];
+  C.current = null;
+  C.player.pause();
+  C.player.onended = null;
+  window.speechSynthesis?.cancel();
+  C.speaking = false;
+  $("#call-log").querySelectorAll(".now").forEach((el) => el.classList.remove("now"));
+}
+$("#call-hush").addEventListener("click", () => {
+  if (!C?.id) return;
+  const heardNow = C.current ? C.current.seq : C.heard;    // what they've started to hear counts as heard
+  stopSpeaking();
+  fetch(`/api/call/${C.id}/hush`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ heard: heardNow }) });
+  if (!C.busy) listen();
+});
+
+// ---- a turn
+async function sendTurn(body, isAudio) {
+  if (!C || C.ended) return;
+  C.busy = true;
+  callState("thinking");
+  try {
+    const res = await fetch(`/api/call/${C.id}/${isAudio ? "hear" : "say"}`, isAudio
+      ? { method: "POST", headers: { "Content-Type": "audio/wav" }, body }
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: body }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    if ((res.headers.get("content-type") || "").includes("application/json")) {   // only silence / noise
+      C.busy = false; listen(); return;
+    }
+    if (!isAudio) callLine("me", body);
+    await readSSE(res, (ev) => {
+      if (!C || C.ended) return;
+      if (ev.type === "heard" && isAudio) callLine("me", ev.text);
+      else if (ev.type === "say") enqueue(ev);
+      else if (ev.type === "tool") callLine("tool", `${TOOL_ICON[ev.name] || "🔧"} ${ev.result?.message || ev.name}`);
+      else if (ev.type === "error") callLine("err", ev.message);
+    });
+  } catch (err) {
+    callLine("err", err.message);
+  }
+  if (!C) return;
+  C.busy = false;
+  if (!C.speaking) listen();
+}
+
+function listen() {
+  if (!C || C.ended || C.busy || C.speaking) return;
+  callState(C.muted ? "muted" : C.mode === "type" ? "typing" : "listening");
+  if (C.mode === "browser" && !C.muted) { try { C.rec.start(); } catch { /* already listening */ } }
+}
+
+// ---- microphone → WAV for Whisper on the computer
+async function startMic() {
+  C.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = ctx.createMediaStreamSource(C.stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const frameSec = 4096 / ctx.sampleRate;
+  let floor = 0.01, talking = false, loudFrames = 0, quietSec = 0, chunks = [], pre = [];
+  proc.onaudioprocess = (e) => {
+    if (!C || C.ended) return;
+    const data = new Float32Array(e.inputBuffer.getChannelData(0));
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    const rms = Math.sqrt(sum / data.length);
+    const listening = C.state === "listening";
+    if (!listening) { talking = false; chunks = []; pre = []; loudFrames = 0; return; }   // not while it talks
+    const thr = Math.max(0.015, floor * 3);
+    if (!talking) {
+      floor = 0.95 * floor + 0.05 * Math.min(rms, 0.05);   // learn the room's noise level
+      pre.push(data); if (pre.length > 4) pre.shift();     // keep the start of the first word
+      loudFrames = rms > thr ? loudFrames + 1 : 0;
+      if (loudFrames >= 2) { talking = true; chunks = pre.slice(); quietSec = 0; }
+      return;
+    }
+    chunks.push(data);
+    quietSec = rms > thr ? 0 : quietSec + frameSec;
+    const total = chunks.length * frameSec;
+    if (quietSec >= C.silence || total > 25) {
+      talking = false; loudFrames = 0; pre = [];
+      const wav = toWav(chunks, ctx.sampleRate);
+      chunks = [];
+      sendTurn(wav, true);
+    }
+  };
+  src.connect(proc);
+  proc.connect(ctx.destination);
+  C.audio = { ctx, src, proc };
+}
+function toWav(chunks, rate) {
+  const len = chunks.reduce((n, c) => n + c.length, 0), all = new Float32Array(len);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const step = rate / 16000, n = Math.floor(len / step), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, all[Math.floor(i * step)])); pcm[i] = v * 32767; }
+  const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+  const str = (p, s) => [...s].forEach((ch, i) => v.setUint8(p + i, ch.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true);
+  v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data");
+  v.setUint32(40, pcm.length * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+// ---- the browser's own speech recognition (no Whisper installed)
+function setupRecognition() {
+  C.rec = new SR();
+  C.rec.lang = STATE.language === "zh" ? "zh-CN" : "en-US";
+  C.rec.interimResults = false;
+  C.rec.continuous = false;
+  C.rec.onresult = (e) => { const text = e.results[0][0].transcript.trim(); if (text) sendTurn(text, false); };
+  C.rec.onend = () => setTimeout(() => { if (C && C.state === "listening" && !C.busy && !C.speaking) listen(); }, 250);
+}
+
+// ---- buttons
+$("#call-mute").addEventListener("click", () => {
+  if (!C) return;
+  C.muted = !C.muted;
+  $("#call-mute").classList.toggle("on", C.muted);
+  $("#call-mute span").textContent = C.muted ? "🔇" : "🎙️";
+  if (C.muted) { try { C.rec?.abort(); } catch { /* */ } }
+  if (!C.busy && !C.speaking) listen();
+});
+$("#call-kbd").addEventListener("click", () => {
+  $("#call-type").hidden = !$("#call-type").hidden;
+  if (!$("#call-type").hidden) $("#call-text").focus();
+});
+$("#call-type").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("#call-text").value.trim();
+  if (!text || !C) return;
+  $("#call-text").value = "";
+  if (C.speaking) $("#call-hush").click();
+  sendTurn(text, false);
+});
+$("#call-hang").addEventListener("click", endCall);
+async function endCall() {
+  if (!C) return;
+  const c = C;
+  c.ended = true;
+  stopSpeaking();
+  clearInterval(c.timer);
+  try { c.rec?.abort(); } catch { /* */ }
+  c.stream?.getTracks().forEach((tr) => tr.stop());
+  c.audio?.ctx.close();
+  C = null;
+  callEl.hidden = true;
+  document.body.classList.remove("in-call");
+  if (c.id) await fetch(`/api/call/${c.id}/end`, { method: "POST", keepalive: true }).catch(() => {});
+  await loadMessages();
+}
+window.addEventListener("pagehide", () => { if (C?.id) navigator.sendBeacon(`/api/call/${C.id}/end`); });
+
+// ---- Settings → voice calls
+async function renderVoice(s) {
+  const st = await api("/api/call");
+  const f = $("#voice-form");
+  for (const k of ["tts_provider", "elevenlabs_key", "tts_voice", "tts_model", "tts_stability", "tts_similarity", "call_silence"]) {
+    if (f.elements[k]) f.elements[k].value = s[k] ?? "";
+  }
+  $("#eleven-fields").hidden = f.elements.tts_provider.value !== "elevenlabs";
+  const ear = st.stt ? t("voice_stt_local", { model: st.stt_model }) : SR ? t("voice_stt_browser") : t("voice_stt_none");
+  const mouth = st.tts === "elevenlabs" ? t("voice_tts_eleven", { n: st.tts_month_chars }) : t("voice_tts_browser");
+  SUM.voice = `${st.stt ? "Whisper" : SR ? t("stt_short_browser") : "—"} · ${st.tts === "elevenlabs" ? "ElevenLabs" : t("tts_short_browser")}`;
+  paintSummaries();
+  $("#voice-status").innerHTML = `${esc(ear)}<br>${esc(mouth)}` +
+    (window.isSecureContext ? "" : `<br><span class="muted">${esc(t("voice_need_https"))}</span>`);
+}
+$("#voice-form").elements.tts_provider.addEventListener("change", (e) => { $("#eleven-fields").hidden = e.target.value !== "elevenlabs"; });
+$("#voice-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.target).entries());
   try {
-    await api("/api/settings", { method: "PUT", body });
-    $("#settings-saved").textContent = t("saved");
-  } catch (err) { $("#settings-saved").textContent = err.message; }
-  setTimeout(() => ($("#settings-saved").textContent = ""), 1500);
-  await refreshState();
+    const s = await api("/api/settings", { method: "PUT", body });
+    $("#voice-saved").textContent = t("saved");
+    renderVoice(s);
+  } catch (err) { $("#voice-saved").textContent = err.message; }
+  setTimeout(() => ($("#voice-saved").textContent = ""), 2000);
+});
+$("#voice-test").addEventListener("click", async () => {
+  const f = $("#voice-form");
+  if (f.elements.tts_provider.value !== "elevenlabs") { speak(t("voice_sample"), () => {}); return; }
+  const res = await fetch("/api/tts/test", { method: "POST" });
+  if (!res.ok) { $("#voice-saved").textContent = (await res.json().catch(() => ({}))).error || res.statusText; return; }
+  new Audio(URL.createObjectURL(await res.blob())).play();
 });
 
 // ---------------------------------------------------------------- start

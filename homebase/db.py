@@ -118,6 +118,22 @@ MIGRATIONS: list[str] = [
     CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, sub TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE notices (key TEXT PRIMARY KEY, created_at TEXT NOT NULL);   -- what was already sent
     """,
+    # 5 — time to the first visible word of a reply (what the user feels as "speed")
+    """
+    ALTER TABLE usage_log ADD COLUMN first_token_ms INTEGER;
+    """,
+    # 6 — voice calls
+    """
+    CREATE TABLE calls (
+        id INTEGER PRIMARY KEY,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        seconds INTEGER,
+        turns INTEGER NOT NULL DEFAULT 0,
+        tts_chars INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE messages ADD COLUMN call_id INTEGER;   -- what was said on a call (it's part of the conversation)
+    """,
 ]
 
 
@@ -193,12 +209,13 @@ def set_kv(key: str, value) -> None:
 
 
 # ---- usage ------------------------------------------------------------------
-def log_usage(purpose: str, model: str | None, usage: dict | None, latency_ms: int | None = None) -> None:
+def log_usage(purpose: str, model: str | None, usage: dict | None, latency_ms: int | None = None,
+              first_token_ms: int | None = None) -> None:
     u = usage or {}
     details = u.get("prompt_tokens_details") or {}
     out_details = u.get("completion_tokens_details") or {}
     execute(
         "INSERT INTO usage_log(purpose, model, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, "
-        "cost_usd, latency_ms, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        "cost_usd, latency_ms, first_token_ms, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
         (purpose, model, u.get("prompt_tokens"), u.get("completion_tokens"), details.get("cached_tokens"),
-         out_details.get("reasoning_tokens"), u.get("cost"), latency_ms, now_iso()))
+         out_details.get("reasoning_tokens"), u.get("cost"), latency_ms, first_token_ms, now_iso()))

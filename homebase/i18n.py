@@ -51,6 +51,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "rem_event":        {"en": "📅 {title} — {time}", "zh": "📅 {title} — {time}"},
     "rem_event_in":     {"en": "📅 {title} in {n} min ({time})", "zh": "📅 {n} 分钟后：{title}（{time}）"},
     "rem_todo":         {"en": "☐ {title} — due {time}", "zh": "☐ {title} — {time} 截止"},
+    "call_hello":       {"en": "Hey, I'm here.", "zh": "嗯，我在。"},
+    "call_note":        {"en": "📞 Call with {name} · {time}", "zh": "📞 和 {name} 通话 · {time}"},
     "push_test":        {"en": "Notifications work 🎉", "zh": "通知可以用了 🎉"},
     "mock_checkin_morning": {"en": "(mock) Good morning! {agenda}", "zh": "（mock）早～{agenda}"},
     "mock_checkin_evening": {"en": "(mock) Quick heads-up for tomorrow: {agenda}", "zh": "（mock）提醒一下明天：{agenda}"},

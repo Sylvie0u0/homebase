@@ -12,12 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
 
-from homebase import db, embed, llm  # noqa: E402
+from homebase import config, db, embed, llm  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def fresh(tmp_path):
-    """Every test gets an empty database, the hashing embedder and the offline mock model."""
+def fresh(tmp_path, monkeypatch):
+    """Every test gets an empty database and data folder, the hashing embedder and the offline mock model."""
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     db.init(tmp_path / "test.db")
     embed.set_embedder(embed.HashingEmbedder())
     llm.set_client(llm.MockClient())

@@ -53,7 +53,9 @@ class HashingEmbedder:
 
 
 class FastEmbedEmbedder:
-    threshold = float(os.getenv("RECALL_THRESHOLD", "0.5"))
+    # 0.45: from the threshold sweep in evals/results/retrieval.md (best F1 at 0.43 on the test set;
+    # a little higher to keep false recalls at zero). Override with RECALL_THRESHOLD.
+    threshold = float(os.getenv("RECALL_THRESHOLD", "0.45"))
 
     def __init__(self, model_name: str):
         from fastembed import TextEmbedding  # optional dependency

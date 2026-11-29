@@ -65,6 +65,15 @@ DEFAULTS: dict[str, str] = {
     "quiet_start": "23:00",         # no check-ins between these times (reminders still ring)
     "quiet_end": "08:00",
     "reminders": "1",               # Homebase itself sends a notification when an event / timed todo is due
+    # voice calls
+    "tts_provider": "browser",      # browser = the phone's own voice (free) | elevenlabs = nicer, paid per character
+    "elevenlabs_key": "",
+    "tts_voice": "",                # ElevenLabs voice ID
+    "tts_model": "eleven_v4",
+    "tts_stability": "0.4",
+    "tts_similarity": "0.75",
+    "stt_model": "",                # empty = the default Whisper model for this computer
+    "call_silence": "1.2",          # seconds of quiet that mean "I'm done talking"
 }
 
 
@@ -99,7 +108,9 @@ def get_int(key: str) -> int:
 
 
 # ---- calendar credentials: Settings (local database) win over .env -----------------------------
-SECRET_KEYS = {"icloud_app_password"}     # never sent back to the browser
+SECRET_KEYS = {"icloud_app_password", "elevenlabs_key"}     # never sent back to the browser
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
+ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "")
 # Web Push: the "subject" of the VAPID key (push services want a mailto: or https: contact)
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:homebase@example.com")
 

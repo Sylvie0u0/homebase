@@ -253,14 +253,14 @@ def test_subscribe_link_uses_webcals_behind_https():
     with TestClient(app) as c:
         info = c.get("/api/calendar/subscribe", headers={"host": "mac.tail1234.ts.net:8443",
                                                          "x-forwarded-proto": "https"}).json()
-        assert info["webcal"].startswith("webcals://mac.tail1234.ts.net:8443/cal/")
+        assert info["webcal"].startswith("webcal://mac.tail1234.ts.net:8443/cal/") and info["url"].startswith("https://")
 
 
 def test_subscribe_link_uses_the_address_the_page_was_opened_with():
     with TestClient(app) as c:      # behind tailscale serve the server only sees 127.0.0.1
         info = c.get("/api/calendar/subscribe?host=mac.tail1234.ts.net:8443&https=1",
                      headers={"host": "127.0.0.1:8001"}).json()
-        assert info["webcal"].startswith("webcals://mac.tail1234.ts.net:8443/cal/")
+        assert info["webcal"].startswith("webcal://mac.tail1234.ts.net:8443/cal/") and info["url"].startswith("https://")
         info = c.get("/api/calendar/subscribe?host=100.64.0.1:8001&https=0").json()
         assert info["webcal"].startswith("webcal://100.64.0.1:8001/cal/")
         bad = c.get("/api/calendar/subscribe?host=evil.com/x%20y", headers={"host": "100.64.0.1:8001"}).json()

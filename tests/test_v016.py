@@ -96,7 +96,7 @@ def test_photo_goes_to_the_model_once_then_becomes_a_note(scripted):
     assert events[0]["image"].endswith(".png")
     last = client.calls[0]["messages"][-1]["content"]
     assert last[1]["type"] == "image_url" and last[1]["image_url"]["url"] == PNG_1PX
-    assert (config.DATA_DIR / "uploads" / events[0]["image"]).exists() or True   # tests may use another data dir
+    assert (config.DATA_DIR / "uploads" / events[0]["image"]).exists()
     run_turn("yes")
     hist_user = [m for m in client.calls[1]["messages"] if m["role"] == "user"][0]["content"]
     assert hist_user.startswith("(sent a photo)") and "这是我的课表" in hist_user

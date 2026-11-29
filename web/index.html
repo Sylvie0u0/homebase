@@ -14,6 +14,20 @@
 </head>
 <body>
   <div id="mock-banner" class="banner" data-i18n-html="banner_mock" hidden></div>
+  <div id="call" class="call" hidden>
+    <div class="call-top"><span class="call-pill" id="call-state"></span><span class="call-timer" id="call-timer">0:00</span></div>
+    <div class="call-who"><div class="call-avatar" id="call-avatar">🏠</div><div class="call-name" id="call-name"></div>
+      <div class="call-mode muted small" id="call-mode"></div></div>
+    <div class="call-log" id="call-log" aria-live="polite"></div>
+    <form class="call-type" id="call-type" autocomplete="off" hidden>
+      <input id="call-text" data-i18n-ph="call_type_ph"><button type="submit" data-i18n-aria="send">➤</button></form>
+    <div class="call-btns">
+      <button type="button" id="call-mute"><span>🎙️</span><b data-i18n="call_mute"></b></button>
+      <button type="button" id="call-hush"><span>✋</span><b data-i18n="call_hush"></b></button>
+      <button type="button" id="call-kbd"><span>⌨️</span><b data-i18n="call_type"></b></button>
+      <button type="button" id="call-hang" class="hang"><span>📞</span><b data-i18n="call_hang"></b></button>
+    </div>
+  </div>
 
   <main>
     <!-- Chat -->
@@ -21,6 +35,7 @@
       <header class="top">
         <button id="think-btn" class="think-chip" type="button" aria-haspopup="true">💭 <span id="think-label"></span></button>
         <h1 id="assistant-title">Homi</h1><span class="sub" id="chat-sub"></span>
+        <button id="call-btn" class="call-chip" type="button" data-i18n-aria="call_start">📞</button>
         <div id="think-menu" class="think-menu" hidden>
           <p class="think-title" id="think-title"></p>
           <button type="button" data-level="off"><b data-i18n="think_off"></b><span data-i18n="think_off_hint"></span></button>
@@ -118,80 +133,134 @@
     <!-- Settings -->
     <section id="page-settings" class="page">
       <header class="top"><h1 data-i18n="settings"></h1><span class="sub" id="version"></span></header>
-      <div class="scroll">
-        <form id="settings-form" class="card stack-form">
-          <label><span data-i18n="language"></span><select name="language" id="lang-pick"></select></label>
-          <label><span data-i18n="assistant_name"></span><input name="assistant_name"></label>
-          <label><span data-i18n="your_name"></span><input name="user_name" data-i18n-ph="optional"></label>
-          <label><span data-i18n="tone"></span><input name="tone"></label>
-          <label><span data-i18n="timezone"></span><select name="timezone" id="tz-pick"></select></label>
-          <label><span data-i18n="chat_model"></span>
-            <select class="model-pick" data-for="chat_model"></select>
-            <input name="chat_model" data-i18n-ph="model_id_ph" hidden></label>
-          <label><span><span data-i18n="bg_model"></span> <span class="muted small" data-i18n="bg_hint"></span></span>
-            <select class="model-pick" data-for="worker_model"></select>
-            <input name="worker_model" data-i18n-ph="model_id_ph" hidden></label>
-          <p class="muted small" id="model-note"></p>
-          <label><span data-i18n="history_turns"></span><input name="history_turns" type="number" min="2" max="40"></label>
-          <button type="submit" data-i18n="save"></button>
-          <span class="muted small" id="settings-saved"></span>
-        </form>
-        <div class="card pro-card">
-          <h2 data-i18n="pro_title"></h2>
-          <form id="pro-form" class="stack-form" autocomplete="off">
+      <div class="scroll settings-list">
+        <details class="sec">
+          <summary><span class="sec-ico">👤</span><b id="sec-me-title"></b><span class="sec-state" id="st-me"></span></summary>
+          <form id="settings-form" class="stack-form sec-body">
+            <label><span data-i18n="assistant_name"></span><input name="assistant_name"></label>
+            <label><span data-i18n="your_name"></span><input name="user_name" data-i18n-ph="optional"></label>
+            <label><span data-i18n="tone"></span><input name="tone"></label>
+            <label><span data-i18n="language"></span><select name="language" id="lang-pick"></select></label>
+            <label><span data-i18n="timezone"></span><select name="timezone" id="tz-pick"></select></label>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
+          </form>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">🔔</span><b data-i18n="sec_remind"></b><span class="sec-state" id="st-remind"></span></summary>
+          <div class="sec-body stack-form">
             <label class="switch-row"><span><b data-i18n="rem_label"></b><span class="muted small" data-i18n="rem_hint"></span></span>
-              <input type="checkbox" name="reminders"></label>
+              <input type="checkbox" name="reminders" data-autosave></label>
+            <div class="sub-block">
+              <b data-i18n="notif_title"></b>
+              <p class="muted small" id="notif-status"></p>
+              <div class="row">
+                <button class="primary" id="notif-btn" type="button"></button>
+                <button class="ghost" id="notif-test" type="button" data-i18n="notif_test" hidden></button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">💬</span><b data-i18n="sec_pro"></b><span class="sec-state" id="st-pro"></span></summary>
+          <form id="pro-form" class="stack-form sec-body" autocomplete="off">
             <label class="switch-row"><span><b id="pro-label"></b><span class="muted small" id="pro-hint"></span></span>
-              <input type="checkbox" name="proactive"></label>
+              <input type="checkbox" name="proactive" data-autosave></label>
             <div class="row3">
               <label><span data-i18n="pro_max"></span><input name="proactive_max" type="number" min="1" max="10"></label>
               <label><span data-i18n="quiet_from"></span><input name="quiet_start" type="time"></label>
               <label><span data-i18n="quiet_to"></span><input name="quiet_end" type="time"></label>
             </div>
             <p class="muted small" data-i18n="quiet_hint"></p>
-            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small" id="pro-saved"></span></div>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
           </form>
-          <h3 data-i18n="notif_title"></h3>
-          <p class="muted small" id="notif-status"></p>
-          <div class="row">
-            <button class="primary" id="notif-btn" type="button"></button>
-            <button class="ghost" id="notif-test" type="button" data-i18n="notif_test" hidden></button>
-          </div>
-        </div>
-        <div class="card cal-card">
-          <h2 data-i18n="calendars"></h2>
+        </details>
 
-          <h3 data-i18n="sub_title"></h3>
-          <p class="muted small" data-i18n="sub_hint"></p>
-          <button class="primary" id="sub-btn" type="button" data-i18n="sub_show"></button>
-          <div id="sub-box" hidden>
-            <div class="qr" id="sub-qr"></div>
-            <a class="ghost sub-link" id="sub-link" data-i18n="sub_tap"></a>
-            <p class="muted small" data-i18n="sub_notes"></p>
-            <button class="ghost small" id="sub-rotate" type="button" data-i18n="sub_rotate"></button>
+        <details class="sec">
+          <summary><span class="sec-ico">📅</span><b data-i18n="calendars"></b><span class="sec-state" id="st-cal"></span></summary>
+          <div class="sec-body cal-card">
+            <b data-i18n="sub_title"></b>
+            <p class="muted small" data-i18n="sub_hint"></p>
+            <button class="primary" id="sub-btn" type="button" data-i18n="sub_show"></button>
+            <div id="sub-box" hidden>
+              <div class="qr" id="sub-qr"></div>
+              <a class="ghost sub-link" id="sub-link" data-i18n="sub_tap"></a>
+              <p class="muted small" data-i18n="sub_notes"></p>
+              <button class="ghost small" id="sub-rotate" type="button" data-i18n="sub_rotate"></button>
+            </div>
+            <details class="cal-advanced">
+              <summary data-i18n="cal_advanced"></summary>
+              <form id="cal-form" class="stack-form" autocomplete="off">
+                <label><span><span data-i18n="google_link"></span> <span class="muted small" id="g-state"></span></span>
+                  <textarea name="google_ics_urls" rows="2" data-i18n-ph="google_link_ph"></textarea></label>
+                <p class="muted small" data-i18n="google_help"></p>
+                <label><span><span data-i18n="apple_id"></span> <span class="muted small" id="a-state"></span></span>
+                  <input name="icloud_user" type="email" autocapitalize="off" placeholder="name@icloud.com"></label>
+                <label><span data-i18n="apple_pw"></span>
+                  <input name="icloud_app_password" type="password" autocomplete="new-password" data-i18n-ph="apple_pw_ph"></label>
+                <p class="muted small" data-i18n="apple_help"></p>
+                <div class="row"><button type="submit" data-i18n="save"></button>
+                  <button class="ghost" id="sync-btn" type="button" data-i18n="sync_now"></button></div>
+                <p class="muted small" id="cal-status"></p>
+              </form>
+            </details>
           </div>
+        </details>
 
-          <details class="cal-advanced">
-            <summary data-i18n="cal_advanced"></summary>
-            <form id="cal-form" class="stack-form" autocomplete="off">
-              <label><span><span data-i18n="google_link"></span> <span class="muted small" id="g-state"></span></span>
-                <textarea name="google_ics_urls" rows="2" data-i18n-ph="google_link_ph"></textarea></label>
-              <p class="muted small" data-i18n="google_help"></p>
-              <label><span><span data-i18n="apple_id"></span> <span class="muted small" id="a-state"></span></span>
-                <input name="icloud_user" type="email" autocapitalize="off" placeholder="name@icloud.com"></label>
-              <label><span data-i18n="apple_pw"></span>
-                <input name="icloud_app_password" type="password" autocomplete="new-password" data-i18n-ph="apple_pw_ph"></label>
-              <p class="muted small" data-i18n="apple_help"></p>
+        <details class="sec">
+          <summary><span class="sec-ico">📞</span><b data-i18n="voice_title"></b><span class="sec-state" id="st-voice"></span></summary>
+          <div class="sec-body voice-card">
+            <p class="small" id="voice-status"></p>
+            <form id="voice-form" class="stack-form" autocomplete="off">
+              <label><span data-i18n="voice_out"></span>
+                <select name="tts_provider"><option value="browser" data-i18n="voice_browser"></option>
+                  <option value="elevenlabs" data-i18n="voice_eleven"></option></select></label>
+              <div id="eleven-fields" class="stack-form">
+                <label><span data-i18n="eleven_key"></span><input name="elevenlabs_key" type="password" autocomplete="off"></label>
+                <label><span data-i18n="eleven_voice"></span><input name="tts_voice" autocomplete="off"></label>
+                <div class="row3 row3-even">
+                  <label><span data-i18n="eleven_model"></span><select name="tts_model">
+                    <option>eleven_v4</option><option>eleven_v4_turbo</option><option>eleven_flash_v2_5</option>
+                    <option>eleven_multilingual_v2</option></select></label>
+                  <label><span data-i18n="eleven_stab"></span><input name="tts_stability" type="number" min="0" max="1" step="0.05"></label>
+                  <label><span data-i18n="eleven_sim"></span><input name="tts_similarity" type="number" min="0" max="1" step="0.05"></label>
+                </div>
+                <p class="muted small" data-i18n="eleven_hint"></p>
+              </div>
+              <label><span data-i18n="call_silence"></span><input name="call_silence" type="number" min="0.5" max="4" step="0.1"></label>
               <div class="row"><button type="submit" data-i18n="save"></button>
-                <button class="ghost" id="sync-btn" type="button" data-i18n="sync_now"></button></div>
-              <p class="muted small" id="cal-status"></p>
+                <button type="button" class="ghost" id="voice-test" data-i18n="voice_test"></button>
+                <span class="muted small" id="voice-saved"></span></div>
             </form>
-          </details>
-        </div>
-        <div class="card">
-          <h2 data-i18n="usage_7d"></h2>
-          <div id="usage" class="small"></div>
-        </div>
+          </div>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">🧠</span><b data-i18n="sec_model"></b><span class="sec-state" id="st-model"></span></summary>
+          <form id="model-form" class="stack-form sec-body">
+            <label><span data-i18n="chat_model"></span>
+              <select class="model-pick" data-for="chat_model"></select>
+              <input name="chat_model" data-i18n-ph="model_id_ph" hidden></label>
+            <label><span><span data-i18n="bg_model"></span> <span class="muted small" data-i18n="bg_hint"></span></span>
+              <select class="model-pick" data-for="worker_model"></select>
+              <input name="worker_model" data-i18n-ph="model_id_ph" hidden></label>
+            <p class="muted small" id="model-note"></p>
+            <label><span data-i18n="history_turns"></span><input name="history_turns" type="number" min="2" max="40"></label>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
+          </form>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">📊</span><b data-i18n="sec_usage"></b><span class="sec-state" id="st-usage"></span></summary>
+          <div class="sec-body">
+            <b data-i18n="usage_7d"></b>
+            <div id="usage" class="small"></div>
+            <b class="stats-h" data-i18n="stats_title"></b>
+            <ul id="my-stats" class="stats small"></ul>
+            <p class="muted small" data-i18n="stats_hint"></p>
+          </div>
+        </details>
       </div>
     </section>
   </main>

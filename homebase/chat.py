@@ -22,12 +22,13 @@ MAX_ROUNDS = 4
 
 
 def _save(turn_id: str, role: str, content: str = "", tool_name: str | None = None,
-          tool_data: dict | None = None, error: str | None = None, image: str | None = None) -> int:
+          tool_data: dict | None = None, error: str | None = None, image: str | None = None,
+          call_id: int | None = None) -> int:
     cur = db.execute(
-        "INSERT INTO messages(turn_id, role, content, tool_name, tool_data, error, image, created_at) "
-        "VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO messages(turn_id, role, content, tool_name, tool_data, error, image, call_id, created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
         (turn_id, role, content, tool_name, json.dumps(tool_data, ensure_ascii=False) if tool_data else None,
-         error, image, db.now_iso()))
+         error, image, call_id, db.now_iso()))
     return cur.lastrowid
 
 
@@ -58,8 +59,9 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
-async def turn(user_text: str, image: str | None = None) -> AsyncIterator[dict]:
-    """`image` is an optional data URL (a photo of a class schedule, a flyer, ...)."""
+async def turn(user_text: str, image: str | None = None, call_id: int | None = None) -> AsyncIterator[dict]:
+    """`image` is an optional data URL (a photo of a class schedule, a flyer, ...).
+    `call_id`: this turn happens on a voice call — the reply will be spoken, so the model is told to talk."""
     user_text = user_text.strip()
     if not user_text and not image:
         yield {"type": "error", "kind": "empty", "message": "empty message"}
@@ -72,14 +74,15 @@ async def turn(user_text: str, image: str | None = None) -> AsyncIterator[dict]:
             yield {"type": "error", "kind": "image", "message": str(e)}
             return
     turn_id = uuid.uuid4().hex[:12]
-    user_id = _save(turn_id, "user", user_text, image=image_name)
+    user_id = _save(turn_id, "user", user_text, image=image_name, call_id=call_id)
     yield {"type": "start", "turn_id": turn_id, "user_message_id": user_id, "image": image_name}
 
     model = config.get("chat_model")
-    reasoning = config.get("reasoning")
-    messages, info = context.build(user_text or i18n.t("photo_note"), user_id, model, image_url=image)
+    reasoning = "off" if call_id else config.get("reasoning")     # on a call, speed matters more
+    messages, info = context.build(user_text or i18n.t("photo_note"), user_id, model, image_url=image,
+                                   call=call_id is not None)
     t0 = time.monotonic()
-    first_token_ms = None
+    first_token_ms, ft_logged = None, False      # time to the first visible word, logged once per turn
 
     try:
         for _round in range(MAX_ROUNDS):
@@ -98,11 +101,13 @@ async def turn(user_text: str, image: str | None = None) -> AsyncIterator[dict]:
                     calls.append(ev)
                 elif ev["type"] == "done":
                     done = ev
-            db.log_usage("chat", done.get("model"), done.get("usage"), int((time.monotonic() - r0) * 1000))
+            ft = first_token_ms if first_token_ms is not None and not ft_logged else None
+            ft_logged = ft_logged or ft is not None
+            db.log_usage("chat", done.get("model"), done.get("usage"), int((time.monotonic() - r0) * 1000), ft)
 
             text = _clean(text)
             if text:
-                _save(turn_id, "assistant", text)
+                _save(turn_id, "assistant", text, call_id=call_id)
             if not calls:
                 break
 
@@ -113,14 +118,15 @@ async def turn(user_text: str, image: str | None = None) -> AsyncIterator[dict]:
                 for c in calls]})
             for c in calls:
                 result = tools.run(c["name"], c["arguments"])
-                _save(turn_id, "tool", tool_name=c["name"], tool_data={"arguments": c["arguments"], "result": result})
+                _save(turn_id, "tool", tool_name=c["name"], tool_data={"arguments": c["arguments"], "result": result},
+                      call_id=call_id)
                 yield {"type": "tool", "name": c["name"], "arguments": c["arguments"], "result": result}
                 messages.append(tools.as_tool_message(c["id"], result))
             yield {"type": "round_end"}
     except (llm.LLMError, llm.httpx.HTTPError) as e:
         kind = getattr(e, "kind", "network")
         msg = str(e) if isinstance(e, llm.LLMError) else "Couldn't reach the model provider — check your connection."
-        _save(turn_id, "assistant", "", error=f"{kind}: {msg}")
+        _save(turn_id, "assistant", "", error=f"{kind}: {msg}", call_id=call_id)
         yield {"type": "error", "kind": kind, "message": msg}
         return
 

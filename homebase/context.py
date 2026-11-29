@@ -94,7 +94,13 @@ def _cached(text: str) -> list[dict]:
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
-def build(user_text: str, user_msg_id: int, model: str, image_url: str | None = None) -> tuple[list[dict], dict]:
+CALL_NOTE = ("(Voice call: the user is talking out loud and will hear your reply spoken. Talk like a person on "
+             "the phone: usually one or two short sentences, plain words, no lists, markdown, emoji or links. Say times "
+             "and dates the way people say them. Reply in the language they spoke. Your tools still work.)")
+
+
+def build(user_text: str, user_msg_id: int, model: str, image_url: str | None = None,
+          call: bool = False) -> tuple[list[dict], dict]:
     """Messages for one chat request, plus debug info (what was recalled, sizes)."""
     use_cache = config.get("prompt_cache") == "1" and model.startswith("anthropic/")
     sys_text = system_text()
@@ -104,7 +110,7 @@ def build(user_text: str, user_msg_id: int, model: str, image_url: str | None = 
         hist[-1] = {**hist[-1], "content": _cached(hist[-1]["content"])}
     msgs += hist
     ctx, recalled = context_block(user_text)
-    text = f"{user_text}\n\n{ctx}"
+    text = f"{user_text}\n\n{ctx}" + (f"\n\n{CALL_NOTE}" if call else "")
     if image_url:
         msgs.append({"role": "user", "content": [{"type": "text", "text": text},
                                                  {"type": "image_url", "image_url": {"url": image_url}}]})

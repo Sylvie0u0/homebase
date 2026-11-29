@@ -23,7 +23,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
-from . import config, context, db, i18n, llm, push, schedule
+from . import call, config, context, db, i18n, llm, push, schedule
 
 ACTIVE_MIN = 20            # the user wrote this recently → they're chatting, don't interrupt
 AFTER_MIN, AFTER_MAX = 10, 90
@@ -165,7 +165,7 @@ def _tomorrow_has_something(now: datetime) -> bool:
 def can_check_in(now: datetime) -> bool:
     return (config.get("proactive") == "1" and not in_quiet(now)
             and sent_today(now) < config.get_int("proactive_max")
-            and not waiting_for_reply() and not user_active(now))
+            and not waiting_for_reply() and not user_active(now) and not call.active())
 
 
 async def compose(kind: str, hint: str, now: datetime) -> str | None:

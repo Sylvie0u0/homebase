@@ -1,0 +1,7 @@
+# Optional: speech recognition for voice calls, running on this computer (recordings never leave it).
+# Apple Silicon Macs get mlx-whisper (fast); everything else gets faster-whisper (CPU).
+# The first call downloads the model (~1.6 GB for large-v3-turbo on Mac, ~0.5 GB for "small").
+# Without these, calls use the browser's own speech recognition, or typing.
+mlx-whisper; sys_platform == "darwin" and platform_machine == "arm64"
+faster-whisper; sys_platform != "darwin" or platform_machine != "arm64"
+opencc-python-reimplemented   # turns traditional characters Whisper sometimes writes into simplified

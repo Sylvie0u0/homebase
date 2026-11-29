@@ -18,7 +18,8 @@ from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, chat, config, db, embed, i18n, llm, memory, proactive, push, qr, schedule, summarizer
+from . import __version__, call, chat, config, db, embed, i18n, llm, memory, proactive, push, qr, schedule, stats, \
+    stt, summarizer, tts
 from .calendars import apple, google
 
 BACKGROUND = os.getenv("HOMEBASE_NO_BACKGROUND") != "1"
@@ -268,6 +269,15 @@ async def settings(request: Request):
                 return _err("time must look like 23:00")
         if "proactive_max" in d and not (str(d["proactive_max"]).isdigit() and 1 <= int(d["proactive_max"]) <= 10):
             return _err("check-ins per day: 1–10")
+        if "tts_provider" in d and d["tts_provider"] not in ("browser", "elevenlabs"):
+            return _err("voice: browser or elevenlabs")
+        for k, lo, hi in (("tts_stability", 0, 1), ("tts_similarity", 0, 1), ("call_silence", 0.5, 4)):
+            if k in d:
+                try:
+                    if not lo <= float(d[k]) <= hi:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return _err(f"{k}: a number from {lo} to {hi}")
         for k in ("proactive", "reminders"):
             if k in d:
                 d[k] = "1" if str(d[k]) in ("1", "true", "True", "on") else "0"
@@ -303,7 +313,9 @@ async def subscribe_info(request: Request):
     scheme = ("https" if q.get("https") == "1" else "http") if host == q.get("host") \
         else request.headers.get("x-forwarded-proto") or request.url.scheme
     https = f"{scheme}://{host}/cal/{tok}.ics"
-    webcal = f"{'webcals' if scheme == 'https' else 'webcal'}://{host}/cal/{tok}.ics"   # webcals = over HTTPS
+    # Always webcal:// — iPhone rejects "webcals://" as an invalid address. The calendar app works out
+    # http vs https by itself (iCloud's own public calendars are webcal:// links to HTTPS servers).
+    webcal = f"webcal://{host}/cal/{tok}.ics"
     return JSONResponse({"webcal": webcal, "url": https, "qr_svg": qr.svg(webcal, scale=5)})
 
 
@@ -352,6 +364,95 @@ async def manifest(request: Request):
         "display": "standalone", "background_color": "#f6f3ee", "theme_color": "#f6f3ee",
         "icons": [{"src": f"/static/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
     }, media_type="application/manifest+json")
+
+
+# ---- voice calls ---------------------------------------------------------------------------
+MAX_WAV = 3 * 1024 * 1024        # ~90 s of 16 kHz mono — the phone sends at most 25 s
+
+
+def _sse(gen):
+    async def events():
+        try:
+            async for ev in gen:
+                if ev["type"] == "tool":
+                    _changed()
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        except Exception as e:  # noqa: BLE001
+            yield f"data: {json.dumps({'type': 'error', 'kind': 'server', 'message': str(e)})}\n\n"
+        if BACKGROUND and summarizer.should_run():
+            asyncio.create_task(_safe(summarizer.run()))
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+async def call_status(request: Request):
+    return JSONResponse({"stt": stt.backend(), "stt_model": stt.model_name() if stt.backend() else None,
+                         "tts": "elevenlabs" if tts.enabled() else "browser", "tts_month_chars": tts.month_chars(),
+                         "active": call.active(), "silence": float(config.get("call_silence"))})
+
+
+async def call_start(request: Request):
+    return JSONResponse(call.start() | {"stt": stt.backend(), "tts": "elevenlabs" if tts.enabled() else "browser"})
+
+
+async def call_hear(request: Request):
+    """The phone's recording of one thing the user said → text → the spoken reply."""
+    cid = int(request.path_params["cid"])
+    data = await request.body()
+    if len(data) > MAX_WAV:
+        return _err("recording too long")
+    if not stt.backend():
+        return _err("speech recognition isn't installed — pip install -r requirements-voice.txt")
+    try:
+        text = await asyncio.to_thread(stt.transcribe, data)
+    except (ValueError, EOFError) as e:
+        return _err(f"bad recording: {e}")
+    if not text:
+        return JSONResponse({"type": "heard", "text": ""})          # silence or noise: keep listening
+    return _sse(call.turn(cid, text))
+
+
+async def call_say(request: Request):
+    """Typed text, or text from the browser's own speech recognition."""
+    cid = int(request.path_params["cid"])
+    text = str((await _json(request)).get("text", "")).strip()
+    if not text:
+        return _err("empty")
+    return _sse(call.turn(cid, text))
+
+
+async def call_audio(request: Request):
+    try:
+        data = await call.audio(int(request.path_params["cid"]), int(request.path_params["seq"]))
+    except KeyError:
+        return _err("no such sentence", 404)
+    except tts.TTSError as e:
+        return _err(str(e), 502)
+    return Response(data, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+async def call_hush(request: Request):
+    d = await _json(request)
+    call.hush(int(request.path_params["cid"]), int(d.get("heard", -1)))
+    return JSONResponse({"ok": True})
+
+
+async def call_end(request: Request):
+    row = call.end(int(request.path_params["cid"]))
+    return JSONResponse(row or {"ok": False})
+
+
+async def tts_test(request: Request):
+    try:
+        data = await tts.synth(i18n.t("call_hello"))
+    except tts.TTSError as e:
+        return _err(str(e), 502)
+    return Response(data, media_type="audio/mpeg")
+
+
+async def get_stats(request: Request):
+    days = min(max(int(request.query_params.get("days", 30)), 1), 365)
+    return JSONResponse(stats.compute(days))
 
 
 async def usage(request: Request):
@@ -410,6 +511,7 @@ async def _summarizer_loop():
 async def lifespan(app):
     if db._conn is None:   # tests open their own temporary database first
         db.init()
+    call.close_stale()
     tasks = []
     if BACKGROUND:
         # Load the embedding model in a thread (the first run downloads it) without blocking startup.
@@ -440,6 +542,15 @@ routes = [
     Route("/api/calendar/subscribe", subscribe_info, methods=["GET", "POST"]),
     Route("/cal/{token}.ics", calendar_feed),
     Route("/api/usage", usage),
+    Route("/api/stats", get_stats),
+    Route("/api/call", call_status),
+    Route("/api/call/start", call_start, methods=["POST"]),
+    Route("/api/call/{cid:int}/hear", call_hear, methods=["POST"]),
+    Route("/api/call/{cid:int}/say", call_say, methods=["POST"]),
+    Route("/api/call/{cid:int}/audio/{seq:int}", call_audio),
+    Route("/api/call/{cid:int}/hush", call_hush, methods=["POST"]),
+    Route("/api/call/{cid:int}/end", call_end, methods=["POST"]),
+    Route("/api/tts/test", tts_test, methods=["POST"]),
     Route("/api/push", push_info),
     Route("/api/push/subscribe", push_subscribe, methods=["POST"]),
     Route("/api/push/unsubscribe", push_subscribe, methods=["POST"]),
