@@ -58,7 +58,7 @@ flowchart LR
 
 ## Quick start
 
-Requires **Python 3.11 or newer**. Check with `python3 --version`; if it's older (macOS ships 3.9), install a current Python from [python.org](https://www.python.org/downloads/) first and use `python3.13` (or whichever you installed) in place of `python3` below.
+Requires **Python 3.9 or newer** (3.12+ recommended; tests run on 3.9–3.13). Check with `python3 --version`. No suitable Python? [uv](https://docs.astral.sh/uv/) installs one for you: `curl -LsSf https://astral.sh/uv/install.sh | sh`, open a new terminal, then use `uv venv --python 3.12` and `uv pip install -r requirements.txt` in place of the venv / pip lines below.
 
 Run these one line at a time:
 

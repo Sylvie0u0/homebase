@@ -65,3 +65,8 @@ def test_agenda_block_lists_today_and_todos():
     schedule.add_todo("Buy milk")
     block = schedule.agenda_block(now)
     assert "Lab" in block and "Buy milk" in block and "Today:" in block
+
+
+def test_utc_times_from_the_model_parse_on_every_python():
+    dt, all_day = schedule.parse_dt("2026-12-03T20:00Z")
+    assert not all_day and dt.isoformat().startswith("2026-12-03T15:00")      # 20:00 UTC = 3 pm New York

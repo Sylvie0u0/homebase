@@ -31,6 +31,8 @@ def parse_dt(value: str) -> tuple[datetime, bool]:
         raise ValueError("missing date")
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         return datetime.combine(date.fromisoformat(value), time(0), tz()), True
+    if value[-1:] in ("Z", "z"):                  # Python < 3.11 doesn't read a trailing "Z" (UTC)
+        value = value[:-1] + "+00:00"
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz())
