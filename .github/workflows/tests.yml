@@ -7,14 +7,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Each version runs inside the official Python image, so it doesn't depend on which
+    # Python versions the runner happens to ship (Ubuntu 26.04 no longer has 3.9).
+    container: python:${{ matrix.python-version }}-slim
     strategy:
+      fail-fast: false          # one version failing shouldn't cancel the others
       matrix:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
+      - uses: actions/checkout@v5
       - name: Install
         run: pip install -r requirements-dev.txt
       - name: Run tests (mock model, no API key, no network)

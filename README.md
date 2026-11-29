@@ -56,6 +56,12 @@ flowchart LR
 
 **Testable by construction.** The model sits behind an `LLMClient` interface with a real OpenRouter client, an offline mock, and a scripted fake used in tests — so the agent loop, tool calling and error handling are tested without network access.
 
+## Try it without installing anything
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Sylvie0u0/homebase)
+
+Click the button (you need a free GitHub account), then **Create codespace**. GitHub builds a small cloud machine, installs Homebase and opens it in a new browser tab — about two minutes the first time. It starts in mock mode (free, no API key); try `todo: buy milk` or `event: dentist`. Everything runs in *your* codespace, so your data is yours. Personal GitHub accounts include free Codespaces hours every month; stop or delete the codespace when you're done (github.com/codespaces).
+
 ## Quick start
 
 Requires **Python 3.9 or newer** (3.12+ recommended; tests run on 3.9–3.13). Check with `python3 --version`. No suitable Python? [uv](https://docs.astral.sh/uv/) installs one for you: `curl -LsSf https://astral.sh/uv/install.sh | sh`, open a new terminal, then use `uv venv --python 3.12` and `uv pip install -r requirements.txt` in place of the venv / pip lines below.
