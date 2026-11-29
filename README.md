@@ -4,8 +4,7 @@
 
 ChatGPT waits for you to ask. Homebase knows your week: your classes, your deadlines, what you told it last month. You talk to it like a friend; it turns "dentist next Friday at 3" into a calendar event, and remembers that you get nervous before calc exams.
 
-![tests](https://github.com/OWNER/homebase/actions/workflows/tests.yml/badge.svg)
-<!-- replace OWNER with your GitHub username after pushing -->
+![tests](https://github.com/Sylvie0u0/homebase/actions/workflows/tests.yml/badge.svg)
 
 | Chat | Today | Memory review |
 |---|---|---|
@@ -59,31 +58,48 @@ flowchart LR
 
 ## Quick start
 
-Requires Python 3.11+.
+Requires **Python 3.11 or newer**. Check with `python3 --version`; if it's older (macOS ships 3.9), install a current Python from [python.org](https://www.python.org/downloads/) first and use `python3.13` (or whichever you installed) in place of `python3` below.
+
+Run these one line at a time:
 
 ```bash
-git clone https://github.com/OWNER/homebase.git
+git clone https://github.com/Sylvie0u0/homebase.git
 cd homebase
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-pip install -r requirements-embed.txt   # optional: better memory recall (local model, ~220 MB)
-cp .env.example .env                    # optional: add OPENROUTER_API_KEY for a real model
 uvicorn homebase.main:app --port 8001
 ```
 
-Open <http://localhost:8001>. Without a key you're in mock mode. (With `fastembed` installed, the first start downloads the embedding model in the background — give it a minute.)
+Open <http://localhost:8001> **on the same computer**. Without an API key you're in mock mode (offline, free) — try `todo: buy milk` or `event: dentist`.
 
-To use a real model, create a key at [openrouter.ai/keys](https://openrouter.ai/keys), put it in `.env` as `OPENROUTER_API_KEY=...`, and restart. Models can be changed in **Settings**.
+On Windows, use `py -m venv .venv` and `.venv\Scripts\activate` instead of the third and fourth lines.
 
-Optional: Google Calendar import and Apple Calendar push — see `.env.example`.
-
-**Open it on your phone.** By default the server only listens on the computer itself. To reach it from your phone without exposing it to everyone on your Wi-Fi, use [Tailscale](https://tailscale.com) on both devices and listen on the computer's Tailscale address:
+**A real model.** Create a key at [openrouter.ai/keys](https://openrouter.ai/keys), then:
 
 ```bash
-uvicorn homebase.main:app --port 8001 --host 100.x.y.z   # your computer's Tailscale IP
+cp .env.example .env
+open -e .env
 ```
 
-then open `http://100.x.y.z:8001` on the phone.
+put it after `OPENROUTER_API_KEY=`, save, and restart (Ctrl+C, then the `uvicorn` line again). Models can be changed in **Settings**.
+
+**Optional extras** (each is one command, run inside the `homebase` folder with the venv active):
+
+```bash
+pip install -r requirements-embed.txt
+pip install -r requirements-voice.txt
+```
+
+The first gives much better memory recall (a local multilingual model, ~220 MB); the second runs speech recognition for voice calls on your computer (Whisper; the model downloads on first call). Google / Apple Calendar: see **Settings → Calendar**.
+
+**Open it on your phone.** The server only listens on the computer itself. Microphone (calls) and notifications also need HTTPS, so the easiest way is [Tailscale](https://tailscale.com) on both devices plus `tailscale serve`, which gives the computer a private HTTPS address only your own devices can reach:
+
+```bash
+tailscale serve --bg --https=8443 8001
+```
+
+It prints an address like `https://your-mac.your-tailnet.ts.net:8443` — open that on the phone and add it to the Home Screen. (With the Tailscale Mac app, the command is `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.)
 
 ## Tests
 
