@@ -13,10 +13,12 @@
 | embedder | threshold | precision | recall | F1 | false alarms | avg recalled | best threshold (F1) |
 |---|---|---|---|---|---|---|---|
 | hashing-v1 | 0.15 | 54% | 28% | 0.37 | 0% | 0.5 | 0.125 → P 45%, R 39%, F1 0.42 |
+| sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 | 0.45 | 72% | 63% | 0.67 | 0% | 0.8 | 0.43 → P 70%, R 72%, F1 0.71 |
 
 ## Speed
 
-- hashing-v1: 1.0 ms per message (median), 1.1 ms p90
+- hashing-v1: 0.2 ms per message (median), 0.2 ms p90
+- sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2: 2.1 ms per message (median), 2.5 ms p90
 
 ## Misses for hashing-v1 (relevant memory not in the top 3)
 
@@ -40,3 +42,9 @@
 - Remind me to stay hydrated
 - 我是不是该去洗牙了
 - It's pouring outside today
+
+## Misses for sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 (relevant memory not in the top 3)
+
+- Can I make it to a 7pm movie on Thursday?
+- What should I do this Saturday afternoon?
+- Our club needs to plan its budget for spring
