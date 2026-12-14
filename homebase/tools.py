@@ -10,7 +10,7 @@ import json
 from datetime import datetime
 from typing import Callable
 
-from . import config, i18n, memory, push, schedule
+from . import alarms, config, i18n, memory, pantry, push, schedule
 from .calendars import apple
 
 SPECS: list[dict] = []
@@ -130,6 +130,69 @@ def _remember(content):
     if not c:
         return {"ok": False, "message": i18n.t("remember_failed")}
     return {"ok": True, "message": i18n.t("remember_queued")}
+
+
+@tool("update_pantry", "Change what food the user has (Tools → Fridge) when they say they ate, used up, threw out or "
+      "bought something. Use real numbers. Check the fridge list and 'changed recently' first: if they said they're "
+      "going to eat something and later say they finished it, that's one meal, not two.",
+      {"items": {"type": "array", "items": {"type": "object", "properties": {
+          "name": {"type": "string", "description": "Use the name already in the fridge list if it's there"},
+          "delta": {"type": "number", "description": "Add (bought: +6) or take away (ate: -2)"},
+          "set": {"type": "number", "description": "Set the exact amount instead (ran out: 0)"},
+          "unit": {"type": "string", "description": "Optional, e.g. carton, bag, 盒"}}, "required": ["name"]}}},
+      ["items"])
+def _update_pantry(items):
+    done = []
+    for it in (items or [])[:12]:
+        if not isinstance(it, dict) or not it.get("name"):
+            continue
+        before = pantry.find(it["name"])
+        row = pantry.change(it["name"], qty=it.get("set"), delta=it.get("delta"),
+                            unit=it.get("unit") if not before else None, by="assistant")
+        was = pantry._fmt(before["qty"]) if before else "0"
+        done.append(f"{row['name']} {was}→{pantry._fmt(row['qty'])}")
+    if not done:
+        raise ValueError("no items")
+    sep = "、" if i18n.lang() == "zh" else ", "
+    return {"ok": True, "message": i18n.t("pantry_changed", items=sep.join(done))}
+
+
+@tool("add_to_shopping_list", "Put things on the user's shopping list (Tools → Fridge). Use it when they say they "
+      "need to buy something or ask you to add it — not just because something ran out.",
+      {"items": {"type": "array", "items": {"type": "object", "properties": {
+          "name": {"type": "string"}, "qty": {"type": "number"}, "unit": {"type": "string"}}, "required": ["name"]}}},
+      ["items"])
+def _add_to_shopping_list(items):
+    names = []
+    for it in (items or [])[:12]:
+        if isinstance(it, dict) and it.get("name"):
+            s = pantry.shop_add(it["name"], it.get("qty"), it.get("unit") or "", source="assistant")
+            names.append(pantry._label(s["name"], s["qty"], s["unit"]))
+    if not names:
+        raise ValueError("no items")
+    sep = "、" if i18n.lang() == "zh" else ", "
+    return {"ok": True, "message": i18n.t("shop_added", items=sep.join(names))}
+
+
+_PHONE_ONLY = ("You can't set it yourself: this makes a card in the chat, and the alarm only exists once the user "
+               "taps it (it runs an iPhone Shortcut). Say so briefly the first time.")
+
+
+@tool("set_alarm", "Set an alarm on the user's iPhone for a time today/tonight (e.g. wake-up). " + _PHONE_ONLY,
+      {"time": {"type": "string", "description": "24-hour HH:MM, local time"},
+       "label": {"type": "string", "description": "Short, e.g. 'Wake up'"}}, ["time"])
+def _set_alarm(time, label=""):
+    a = alarms.add("alarm", at=time, label=label, by="assistant")
+    lab = f" · {a['label']}" if a["label"] else ""
+    return {"ok": True, "message": i18n.t("alarm_card", time=a["at"], label=lab), "alarm": a}
+
+
+@tool("start_timer", "Start a countdown timer on the user's iPhone (cooking, focus session, laundry...). " + _PHONE_ONLY,
+      {"minutes": {"type": "integer"}, "label": {"type": "string"}}, ["minutes"])
+def _start_timer(minutes, label=""):
+    a = alarms.add("timer", minutes=minutes, label=label, by="assistant")
+    lab = f" · {a['label']}" if a["label"] else ""
+    return {"ok": True, "message": i18n.t("timer_card", n=a["minutes"], label=lab), "alarm": a}
 
 
 def run(name: str, arguments: dict) -> dict:

@@ -74,7 +74,14 @@ DEFAULTS: dict[str, str] = {
     "tts_similarity": "0.75",
     "stt_model": "",                # empty = the default Whisper model for this computer
     "call_silence": "1.2",          # seconds of quiet that mean "I'm done talking"
+    # Tools → alarms & timers: the iOS Shortcuts that set them (names must match exactly)
+    "alarm_shortcut": "Homebase Alarm",
+    "timer_shortcut": "Homebase Timer",
+    # appearance
+    "accent": "sage",               # theme colour: a preset name (web/app.js ACCENTS) or #rrggbb
 }
+
+ACCENT_PRESETS = ("sage", "teal", "ocean", "indigo", "plum", "rose", "amber", "graphite")
 
 
 # Models offered in Settings (any other OpenRouter id can still be typed in).

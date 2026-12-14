@@ -11,6 +11,15 @@
   <link rel="apple-touch-icon" href="/static/icon-180.png">
   <title>Homebase</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script>
+  /* The chosen theme colour, applied before the first frame (no flash of the default green). */
+  (function () {
+    try {
+      var css = localStorage.getItem("hb-accent-css");
+      if (css) { var st = document.createElement("style"); st.id = "accent-css"; st.textContent = css; document.head.appendChild(st); }
+    } catch (e) {}
+  })();
+  </script>
 </head>
 <body>
   <div id="mock-banner" class="banner" data-i18n-html="banner_mock" hidden></div>
@@ -131,22 +140,63 @@
     </section>
 
     <!-- Settings -->
-    <section id="page-settings" class="page">
-      <header class="top"><h1 data-i18n="settings"></h1><span class="sub" id="version"></span></header>
+    <section id="page-tools" class="page">
+      <header class="top"><h1 data-i18n="tab_tools"></h1></header>
       <div class="scroll settings-list">
-        <details class="sec">
-          <summary><span class="sec-ico">👤</span><b id="sec-me-title"></b><span class="sec-state" id="st-me"></span></summary>
-          <form id="settings-form" class="stack-form sec-body">
-            <label><span data-i18n="assistant_name"></span><input name="assistant_name"></label>
-            <label><span data-i18n="your_name"></span><input name="user_name" data-i18n-ph="optional"></label>
-            <label><span data-i18n="tone"></span><input name="tone"></label>
-            <label><span data-i18n="language"></span><select name="language" id="lang-pick"></select></label>
-            <label><span data-i18n="timezone"></span><select name="timezone" id="tz-pick"></select></label>
-            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
-          </form>
+        <details class="sec" id="sec-fridge">
+          <summary><span class="sec-ico">🧊</span><b data-i18n="fridge"></b><span class="sec-state" id="st-fridge"></span></summary>
+          <div class="sec-body">
+            <div id="fridge-have"></div>
+            <details class="fridge-out" id="fridge-out-box" hidden><summary id="fridge-out-title"></summary><div id="fridge-out"></div></details>
+            <b class="mini-h" data-i18n="fridge_quick"></b>
+            <div class="chips" id="fridge-quick"></div>
+            <form id="fridge-add" class="inline-add" autocomplete="off">
+              <input name="name" data-i18n-ph="fridge_name_ph" required>
+              <input name="qty" type="number" min="0" step="any" inputmode="decimal" value="1" aria-label="#">
+              <input name="unit" data-i18n-ph="fridge_unit_ph">
+              <button type="submit" data-i18n="add"></button>
+            </form>
+            <div class="sub-block">
+              <b data-i18n="shop_title"></b>
+              <ul class="shop" id="shop-list"></ul>
+              <form id="shop-add" class="inline-add" autocomplete="off">
+                <input name="name" data-i18n-ph="shop_ph" required><button type="submit" data-i18n="add"></button></form>
+              <div class="row"><button class="ghost small" id="shop-todo" type="button" data-i18n="shop_to_todo"></button>
+                <span class="muted small" id="shop-msg"></span></div>
+            </div>
+            <p class="muted small" data-i18n="fridge_hint"></p>
+          </div>
         </details>
 
-        <details class="sec">
+        <details class="sec" id="sec-alarms">
+          <summary><span class="sec-ico">⏰</span><b data-i18n="alarms"></b><span class="sec-state" id="st-alarms"></span></summary>
+          <div class="sec-body">
+            <p class="muted small" data-i18n="alarms_hint"></p>
+            <div id="alarm-list" class="alarm-list"></div>
+            <form id="alarm-add" class="inline-add" autocomplete="off">
+              <span class="seg" id="alarm-kind">
+                <button type="button" data-v="alarm" class="on" data-i18n="alarm_kind_alarm"></button>
+                <button type="button" data-v="timer" data-i18n="alarm_kind_timer"></button></span>
+              <input name="at" type="time" value="07:30" aria-label="time">
+              <input name="minutes" type="number" min="1" max="1440" value="25" inputmode="numeric" hidden aria-label="minutes">
+              <input name="label" data-i18n-ph="alarm_label_ph">
+              <button type="submit" data-i18n="add"></button>
+            </form>
+            <details class="cal-advanced">
+              <summary data-i18n="alarms_setup"></summary>
+              <div class="steps" id="alarm-steps"></div>
+              <form id="shortcut-form" class="stack-form" autocomplete="off">
+                <div class="row3 two">
+                  <label><span data-i18n="alarm_sc"></span><input name="alarm_shortcut" maxlength="40"></label>
+                  <label><span data-i18n="timer_sc"></span><input name="timer_shortcut" maxlength="40"></label>
+                </div>
+                <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
+              </form>
+            </details>
+          </div>
+        </details>
+
+        <details class="sec" id="sec-remind">
           <summary><span class="sec-ico">🔔</span><b data-i18n="sec_remind"></b><span class="sec-state" id="st-remind"></span></summary>
           <div class="sec-body stack-form">
             <label class="switch-row"><span><b data-i18n="rem_label"></b><span class="muted small" data-i18n="rem_hint"></span></span>
@@ -162,22 +212,7 @@
           </div>
         </details>
 
-        <details class="sec">
-          <summary><span class="sec-ico">💬</span><b data-i18n="sec_pro"></b><span class="sec-state" id="st-pro"></span></summary>
-          <form id="pro-form" class="stack-form sec-body" autocomplete="off">
-            <label class="switch-row"><span><b id="pro-label"></b><span class="muted small" id="pro-hint"></span></span>
-              <input type="checkbox" name="proactive" data-autosave></label>
-            <div class="row3">
-              <label><span data-i18n="pro_max"></span><input name="proactive_max" type="number" min="1" max="10"></label>
-              <label><span data-i18n="quiet_from"></span><input name="quiet_start" type="time"></label>
-              <label><span data-i18n="quiet_to"></span><input name="quiet_end" type="time"></label>
-            </div>
-            <p class="muted small" data-i18n="quiet_hint"></p>
-            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
-          </form>
-        </details>
-
-        <details class="sec">
+        <details class="sec" id="sec-cal">
           <summary><span class="sec-ico">📅</span><b data-i18n="calendars"></b><span class="sec-state" id="st-cal"></span></summary>
           <div class="sec-body cal-card">
             <b data-i18n="sub_title"></b>
@@ -206,6 +241,48 @@
               </form>
             </details>
           </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="page-settings" class="page">
+      <header class="top"><h1 data-i18n="settings"></h1><span class="sub" id="version"></span></header>
+      <div class="scroll settings-list">
+        <details class="sec">
+          <summary><span class="sec-ico">👤</span><b id="sec-me-title"></b><span class="sec-state" id="st-me"></span></summary>
+          <form id="settings-form" class="stack-form sec-body">
+            <label><span data-i18n="assistant_name"></span><input name="assistant_name"></label>
+            <label><span data-i18n="your_name"></span><input name="user_name" data-i18n-ph="optional"></label>
+            <label><span data-i18n="tone"></span><input name="tone"></label>
+            <label><span data-i18n="language"></span><select name="language" id="lang-pick"></select></label>
+            <label><span data-i18n="timezone"></span><select name="timezone" id="tz-pick"></select></label>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
+          </form>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">🎨</span><b data-i18n="sec_look"></b><span class="sec-state" id="st-look"></span></summary>
+          <div class="sec-body">
+            <b data-i18n="look_colour"></b>
+            <div class="swatches" id="swatches"></div>
+            <label class="own-colour"><span data-i18n="look_own"></span><input type="color" id="own-colour"></label>
+            <p class="muted small" data-i18n="look_hint"></p>
+          </div>
+        </details>
+
+        <details class="sec">
+          <summary><span class="sec-ico">💬</span><b data-i18n="sec_pro"></b><span class="sec-state" id="st-pro"></span></summary>
+          <form id="pro-form" class="stack-form sec-body" autocomplete="off">
+            <label class="switch-row"><span><b id="pro-label"></b><span class="muted small" id="pro-hint"></span></span>
+              <input type="checkbox" name="proactive" data-autosave></label>
+            <div class="row3">
+              <label><span data-i18n="pro_max"></span><input name="proactive_max" type="number" min="1" max="10"></label>
+              <label><span data-i18n="quiet_from"></span><input name="quiet_start" type="time"></label>
+              <label><span data-i18n="quiet_to"></span><input name="quiet_end" type="time"></label>
+            </div>
+            <p class="muted small" data-i18n="quiet_hint"></p>
+            <div class="row"><button type="submit" data-i18n="save"></button><span class="muted small saved-msg"></span></div>
+          </form>
         </details>
 
         <details class="sec">
@@ -269,6 +346,7 @@
     <button data-page="chat" class="active"><span>💬</span><b data-i18n="tab_chat"></b><i class="badge dot" id="chat-badge" hidden></i></button>
     <button data-page="today"><span>📅</span><b data-i18n="tab_today"></b></button>
     <button data-page="memory"><span>🧠</span><b data-i18n="tab_memory"></b><i class="badge" id="mem-badge" hidden></i></button>
+    <button data-page="tools"><span>🧰</span><b data-i18n="tab_tools"></b></button>
     <button data-page="settings"><span>⚙️</span><b data-i18n="tab_settings"></b></button>
   </nav>
 

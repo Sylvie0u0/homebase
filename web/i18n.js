@@ -8,6 +8,39 @@ const I18N = {
     banner_mock: "Mock mode — no model connected. Add <code>OPENROUTER_API_KEY</code> to <code>.env</code> to chat for real. Try <b>todo: buy milk</b> or <b>event: dentist</b>.",
     tab_chat: "Chat", tab_today: "Calendar", tab_memory: "Memory", tab_settings: "Settings",
     input_ph: "Message…", send: "Send",
+    tab_tools: "Tools",
+    fridge: "Fridge", fridge_empty: "Nothing here yet. Tap a quick-add button or add something below.",
+    fridge_out: "Ran out ({n})", fridge_quick: "Quick add (+1)", fridge_name_ph: "Something else", fridge_unit_ph: "unit",
+    fridge_hint: "In chat, say “I ate 2 eggs” or “bought milk” and it's updated for you. Checking off something on the list adds it here. Tap a name to change its group.",
+    need_buy: "To buy", shop_title: "To buy", shop_ph: "e.g. tomatoes 3", shop_to_todo: "Copy to to-dos",
+    shop_copied: "Added to your to-dos.", shop_empty: "Nothing to buy.", st_fridge: "{n} items · {b} to buy",
+    cat_produce: "Fruit & veg", cat_protein: "Meat, eggs & dairy", cat_frozen: "Frozen", cat_staples: "Staples",
+    cat_snacks: "Snacks & drinks", cat_condiments: "Condiments", cat_other: "Other",
+    alarms: "Alarms & timers",
+    alarms_hint: "Ask in chat (“wake me at 7:30”, “25-minute timer”) or add one here. Tap a card to set it on your iPhone: it runs a Shortcut.",
+    alarm_kind_alarm: "Alarm", alarm_kind_timer: "Timer", alarm_label_ph: "Label (optional)",
+    alarm_set_btn: "Set on iPhone", alarm_is_set: "✓ Set · tap to run again", alarms_none: "None in the last 3 days.",
+    alarm_min: "{n} min", st_alarms: "{n} today",
+    alarms_setup: "Set up the two iPhone Shortcuts (once)", alarm_sc: "Alarm shortcut", timer_sc: "Timer shortcut",
+    alarm_steps: "<p><b>Alarm.</b> In the Shortcuts app make a new shortcut named exactly <b>{alarm}</b>:</p><ol>" +
+      "<li>Tap ⓘ and turn on <b>Show in Share Sheet</b>. At the top: <b>Receive Text</b> from Share Sheet; if there's no input: <b>Continue</b>.</li>" +
+      "<li><b>Match Text</b>: pattern <code>[0-9]+</code> in <b>Shortcut Input</b>.</li>" +
+      "<li><b>Get Item from List</b> → <b>Item at Index</b> 1 from Matches (the hour).</li>" +
+      "<li>Again: <b>Item at Index</b> 2 from Matches (the minutes).</li>" +
+      "<li><b>Replace Text</b>: <code>^[0-9:]+ *</code> with nothing, in Shortcut Input. Turn on <b>Regular Expression</b>. This is the label.</li>" +
+      "<li><b>Adjust Date</b> → <b>Get Start of Day</b> of <b>Current Date</b>.</li>" +
+      "<li><b>Adjust Date</b> → <b>Add</b> [step 3] <b>hours</b> to the step 6 date.</li>" +
+      "<li><b>Adjust Date</b> → <b>Add</b> [step 4] <b>minutes</b> to the step 7 date.</li>" +
+      "<li><b>Create Alarm</b> for the step 8 date, called the step 5 text.</li></ol>" +
+      "<p><b>Timer.</b> Another shortcut named exactly <b>{timer}</b>, same Share Sheet setting:</p><ol>" +
+      "<li><b>Match Text</b>: <code>[0-9]+</code> in Shortcut Input.</li>" +
+      "<li><b>Get Item from List</b> → <b>First Item</b> from Matches.</li>" +
+      "<li><b>Start Timer</b> for that item, in <b>minutes</b>.</li></ol>" +
+      "<p class=\"muted small\">Test it by tapping a card, not ▶ in the editor (there's no input there, so it fails). Type the pattern by copying it; a non-English keyboard can change the characters.</p>",
+    sec_look: "Appearance", look_colour: "Theme colour", look_own: "Pick your own",
+    look_hint: "Buttons, switches, your chat bubbles, today on the calendar and the call screen all follow it. Dark mode gets a matching shade.",
+    ac_sage: "Sage", ac_teal: "Teal", ac_ocean: "Ocean", ac_indigo: "Indigo", ac_plum: "Plum", ac_rose: "Rose",
+    ac_amber: "Amber", ac_graphite: "Graphite", ac_custom: "Custom",
     empty_chat: "Hi! I'm {name}.<br>Tell me about your week, or say something like “remind me to email my professor tomorrow at 10”.",
     today: "Today", retry: "Retry", first_word: "first word in {s}s",
     err_budget: "Out of API credits for this month — top up or raise the limit on OpenRouter.",
@@ -125,6 +158,39 @@ const I18N = {
     banner_mock: "Mock 模式：还没连接模型。在 <code>.env</code> 里填上 <code>OPENROUTER_API_KEY</code> 就能真正聊天。可以先试试 <b>待办：买牛奶</b> 或 <b>日程：看牙</b>。",
     tab_chat: "聊天", tab_today: "日历", tab_memory: "记忆", tab_settings: "设置",
     input_ph: "说点什么…", send: "发送",
+    tab_tools: "工具",
+    fridge: "冰箱", fridge_empty: "还没有东西。点下面的常用按钮，或者自己加。",
+    fridge_out: "没了的（{n}）", fridge_quick: "点一下 +1", fridge_name_ph: "别的食材", fridge_unit_ph: "单位",
+    fridge_hint: "在聊天里说“吃了两个鸡蛋”“买了牛奶”，这里会自动改。要买的勾掉 = 买到了，会加进冰箱。点名字可以换分类。",
+    need_buy: "要买", shop_title: "要买的", shop_ph: "比如：番茄 3 个", shop_to_todo: "拷进待办",
+    shop_copied: "已加进待办。", shop_empty: "没有要买的。", st_fridge: "{n} 样 · 要买 {b}",
+    cat_produce: "蔬果", cat_protein: "肉蛋奶", cat_frozen: "速冻", cat_staples: "主食",
+    cat_snacks: "零食饮料", cat_condiments: "调料", cat_other: "其他",
+    alarms: "闹钟和计时",
+    alarms_hint: "在聊天里说（“明早 7:30 叫我”“计时 25 分钟”），或者在这里加。点卡片就会跑 iPhone 快捷指令，在手机上设好。",
+    alarm_kind_alarm: "闹钟", alarm_kind_timer: "计时", alarm_label_ph: "备注（可不填）",
+    alarm_set_btn: "在 iPhone 上设好", alarm_is_set: "✓ 已设好 · 再点一次重跑", alarms_none: "最近 3 天没有。",
+    alarm_min: "{n} 分钟", st_alarms: "今天 {n} 个",
+    alarms_setup: "设置两个 iPhone 快捷指令（只要一次）", alarm_sc: "闹钟的快捷指令", timer_sc: "计时的快捷指令",
+    alarm_steps: "<p><b>闹钟。</b>在“快捷指令”App 里新建一个，名字一字不差叫 <b>{alarm}</b>：</p><ol>" +
+      "<li>点 ⓘ，打开<b>在共享表单中显示</b>。最上面：从共享表单<b>接收文本</b>；没有输入时：<b>继续</b>。</li>" +
+      "<li><b>匹配文本</b>：模式 <code>[0-9]+</code>，在<b>快捷指令输入</b>里。</li>" +
+      "<li><b>从列表中获取项目</b> → 匹配项里<b>索引处的项目</b> 1（小时）。</li>" +
+      "<li>再来一次：<b>索引处的项目</b> 2（分钟）。</li>" +
+      "<li><b>替换文本</b>：把 <code>^[0-9:]+ *</code> 替换成空，在快捷指令输入里，打开<b>正则表达式</b>。这就是备注。</li>" +
+      "<li><b>调整日期</b> → <b>当前日期</b>的<b>当天开始时间</b>。</li>" +
+      "<li><b>调整日期</b> → 给第 6 步的日期<b>加上</b>［第 3 步］<b>小时</b>。</li>" +
+      "<li><b>调整日期</b> → 给第 7 步的日期<b>加上</b>［第 4 步］<b>分钟</b>。</li>" +
+      "<li><b>创建闹钟</b>：时间用第 8 步的日期，名称用第 5 步的文本。</li></ol>" +
+      "<p><b>计时。</b>再建一个，名字叫 <b>{timer}</b>，共享表单的设置一样：</p><ol>" +
+      "<li><b>匹配文本</b>：<code>[0-9]+</code>，在快捷指令输入里。</li>" +
+      "<li><b>从列表中获取项目</b> → 匹配项的<b>第一项</b>。</li>" +
+      "<li><b>开始计时</b>：时长用这一项，单位<b>分钟</b>。</li></ol>" +
+      "<p class=\"muted small\">测试时点卡片，不要在编辑页按 ▶（那里没有输入，一定报错）。模式最好复制粘贴，中文键盘可能把符号改掉。手机是英文界面的话，动作名字是英文的。</p>",
+    sec_look: "外观", look_colour: "主题色", look_own: "自己挑颜色",
+    look_hint: "按钮、开关、你的气泡、日历上的“今天”和通话页都会跟着变；深色模式会自动配一套。",
+    ac_sage: "鼠尾草", ac_teal: "青绿", ac_ocean: "海蓝", ac_indigo: "靛蓝", ac_plum: "梅子紫", ac_rose: "玫瑰",
+    ac_amber: "琥珀", ac_graphite: "石墨", ac_custom: "自选",
     empty_chat: "嗨！我是 {name}。<br>跟我说说你这周的安排吧，或者试试“明天上午十点提醒我给教授发邮件”。",
     today: "今天", retry: "重试", first_word: "{s} 秒开始回复",
     err_budget: "这个月的 API 额度用完了，去 OpenRouter 充值或者调高上限。",

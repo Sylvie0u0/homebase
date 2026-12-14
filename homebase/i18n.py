@@ -35,6 +35,11 @@ STRINGS: dict[str, dict[str, str]] = {
                          "zh": "没能加入（已经记过了，或者待确认的太多了）"},
     "reminder_on":      {"en": "🔔 {n} min before", "zh": "🔔 提前 {n} 分钟"},
     "reminder_due":     {"en": "🔔 at the due time", "zh": "🔔 到点提醒"},
+    "pantry_changed":   {"en": "fridge: {items}",                   "zh": "冰箱：{items}"},
+    "shop_added":       {"en": "shopping list: + {items}",          "zh": "要买的：+ {items}"},
+    "shop_todo":        {"en": "Groceries: {items}",                "zh": "买菜：{items}"},
+    "alarm_card":       {"en": "⏰ {time}{label}",                    "zh": "⏰ {time}{label}"},
+    "timer_card":       {"en": "⏱ {n} min{label}",                  "zh": "⏱ {n} 分钟{label}"},
     "tool_error":       {"en": "error: {error}",                    "zh": "出错了：{error}"},
     "tool_unknown":     {"en": "unknown tool {name}",               "zh": "未知工具 {name}"},
     "mock_reply":       {"en": "(mock mode) I heard you: “{text}”. Add an OpenRouter key in .env and I'll answer "

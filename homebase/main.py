@@ -18,7 +18,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, call, chat, config, db, embed, i18n, llm, memory, proactive, push, qr, schedule, stats, \
+from . import __version__, alarms, call, chat, config, db, embed, i18n, llm, memory, pantry, proactive, push, qr, schedule, stats, \
     stt, summarizer, tts
 from .calendars import apple, google
 
@@ -68,7 +68,7 @@ async def state(request: Request):
         "version": __version__,
         "mock": config.MOCK_LLM,
         "assistant_name": config.get("assistant_name"),
-        "settings": {k: config.get(k) for k in config.DEFAULTS},
+        "settings": _public_settings(),       # passwords and keys are masked
         "model_presets": config.MODEL_PRESETS,
         "languages": i18n.LANGUAGES,
         "timezones": i18n.timezone_options(),
@@ -278,6 +278,12 @@ async def settings(request: Request):
                         raise ValueError
                 except (TypeError, ValueError):
                     return _err(f"{k}: a number from {lo} to {hi}")
+        if "accent" in d and not (d["accent"] in config.ACCENT_PRESETS
+                                  or re.fullmatch(r"#[0-9a-fA-F]{6}", str(d["accent"]))):
+            return _err("colour: a preset or #rrggbb")
+        for k in ("alarm_shortcut", "timer_shortcut"):
+            if k in d and not (0 < len(str(d[k]).strip()) <= 40):
+                return _err("shortcut name: 1–40 characters")
         for k in ("proactive", "reminders"):
             if k in d:
                 d[k] = "1" if str(d[k]) in ("1", "true", "True", "on") else "0"
@@ -291,6 +297,85 @@ async def settings(request: Request):
         if "google_ics_urls" in cal_changed and BACKGROUND:
             asyncio.create_task(_safe(google.sync_once()))
     return JSONResponse(_public_settings())
+
+
+# ---- Tools: the fridge and alarms / timers ---------------------------------------------------------
+def _fridge() -> dict:
+    return {"items": pantry.items(), "shopping": pantry.shopping(), "presets": pantry.presets(), "cats": list(pantry.CATS)}
+
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    return float(v)
+
+
+async def fridge(request: Request):
+    if request.method == "POST":
+        d = await _json(request)
+        try:
+            pantry.change(str(d.get("name") or ""), qty=_num(d.get("qty")), delta=_num(d.get("delta")),
+                          unit=d.get("unit"), cat=d.get("cat"))
+        except (ValueError, TypeError) as e:
+            return _err(str(e))
+    return JSONResponse(_fridge())
+
+
+async def fridge_item(request: Request):
+    pantry.delete(int(request.path_params["pid"]))
+    return JSONResponse(_fridge())
+
+
+async def shop_add(request: Request):
+    d = await _json(request)
+    try:
+        pantry.shop_add(str(d.get("name") or ""), _num(d.get("qty")), str(d.get("unit") or ""))
+    except (ValueError, TypeError) as e:
+        return _err(str(e))
+    return JSONResponse(_fridge())
+
+
+async def shop_item(request: Request):
+    sid = int(request.path_params["sid"])
+    if not pantry.shop_get(sid):
+        return _err("not found", 404)
+    action = (await _json(request)).get("action")
+    if action in ("done", "undo"):
+        pantry.shop_done(sid, action == "done")
+    elif action == "delete":
+        pantry.shop_delete(sid)
+    else:
+        return _err("action: done, undo or delete")
+    return JSONResponse(_fridge())
+
+
+async def shop_todo(request: Request):
+    t = pantry.shop_to_todo()
+    if not t:
+        return _err("the shopping list is empty")
+    _changed()
+    return JSONResponse({"todo": t, **_fridge()})
+
+
+async def alarm_list(request: Request):
+    if request.method == "POST":
+        d = await _json(request)
+        try:
+            a = alarms.add(str(d.get("kind") or "alarm"), at=d.get("at"), minutes=d.get("minutes"), label=d.get("label") or "")
+        except (ValueError, TypeError) as e:
+            return _err(str(e))
+        return JSONResponse({"alarm": a, "alarms": alarms.recent(72)})
+    return JSONResponse({"alarms": alarms.recent(72)})
+
+
+async def alarm_item(request: Request):
+    aid = int(request.path_params["aid"])
+    if not alarms.get(aid):
+        return _err("not found", 404)
+    if request.method == "DELETE":
+        alarms.delete(aid)
+        return JSONResponse({"alarms": alarms.recent(72)})
+    return JSONResponse({"alarm": alarms.mark_set(aid), "alarms": alarms.recent(72)})
 
 
 # ---- subscribe from iPhone / Mac Calendar: a secret .ics link ---------------------------------
@@ -537,6 +622,13 @@ routes = [
     Route("/api/events/{eid:int}", edit_event, methods=["PUT", "DELETE"]),
     Route("/api/todos", add_todo, methods=["POST"]),
     Route("/api/todos/{tid:int}", edit_todo, methods=["PUT", "DELETE"]),
+    Route("/api/fridge", fridge, methods=["GET", "POST"]),
+    Route("/api/fridge/{pid:int}", fridge_item, methods=["DELETE"]),
+    Route("/api/fridge/shop", shop_add, methods=["POST"]),
+    Route("/api/fridge/shop/todo", shop_todo, methods=["POST"]),
+    Route("/api/fridge/shop/{sid:int}", shop_item, methods=["POST"]),
+    Route("/api/alarms", alarm_list, methods=["GET", "POST"]),
+    Route("/api/alarms/{aid:int}", alarm_item, methods=["POST", "DELETE"]),
     Route("/api/calendars/sync", sync_calendars, methods=["POST"]),
     Route("/api/settings", settings, methods=["GET", "PUT"]),
     Route("/api/calendar/subscribe", subscribe_info, methods=["GET", "POST"]),

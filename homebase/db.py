@@ -134,6 +134,43 @@ MIGRATIONS: list[str] = [
     );
     ALTER TABLE messages ADD COLUMN call_id INTEGER;   -- what was said on a call (it's part of the conversation)
     """,
+    # 7 — Tools: the fridge (pantry + shopping list) and alarms / timers
+    """
+    CREATE TABLE pantry (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        qty REAL NOT NULL DEFAULT 0,               -- 0 = ran out (kept, so it can be bought again)
+        unit TEXT NOT NULL DEFAULT '',
+        cat TEXT NOT NULL DEFAULT 'other',
+        cat_fixed INTEGER NOT NULL DEFAULT 0,      -- the user picked the category → don't guess again
+        updated_by TEXT NOT NULL DEFAULT 'user',   -- user | assistant
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE pantry_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL, before REAL NOT NULL, after REAL NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL
+    );
+    CREATE TABLE shopping (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        qty REAL,
+        unit TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'user',
+        done INTEGER NOT NULL DEFAULT 0,
+        done_at TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE alarms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,                        -- alarm | timer
+        at TEXT,                                   -- alarm: local HH:MM
+        minutes INTEGER,                           -- timer
+        label TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'user',
+        set_at TEXT,                               -- when the user tapped the card (= ran the shortcut)
+        created_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

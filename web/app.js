@@ -27,7 +27,7 @@ const isDayOnly = (iso) => iso.slice(11, 16) === "00:00";
 const evDay = (e) => (e.all_day ? e.start_at.slice(0, 10) : dayKey(e.start_at));
 
 // ---------------------------------------------------------------- tabs
-const loaders = { today: loadToday, memory: loadMemory, settings: loadSettings };
+const loaders = { today: loadToday, memory: loadMemory, tools: loadTools, settings: loadSettings };
 let currentPage = "chat";
 function show(page) {
   currentPage = page;
@@ -45,6 +45,7 @@ async function refreshState() {
   $("#mock-banner").hidden = !STATE.mock;
   $("#assistant-title").textContent = STATE.assistant_name;
   $("#version").textContent = `v${STATE.version}`;
+  applyAccent(STATE.settings.accent);
   const n = STATE.pending_memories;
   $("#mem-badge").hidden = !n;
   $("#mem-badge").textContent = n;
@@ -106,8 +107,12 @@ function formatBubble(el) {
 }
 
 const TOOL_ICON = { add_event: "📅", update_event: "📅", delete_event: "🗑️", add_todo: "☑️", complete_todo: "✅",
-  search_memory: "🔎", remember: "🧠" };
+  search_memory: "🔎", remember: "🧠", update_pantry: "🧊", add_to_shopping_list: "🛒" };
 function toolCard(name, result) {
+  if ((name === "set_alarm" || name === "start_timer") && result?.ok && result.alarm) {
+    box.appendChild(alarmCard(ALARMS[result.alarm.id] || result.alarm));
+    return;
+  }
   const el = document.createElement("div");
   el.className = "tool" + (result?.ok ? "" : " fail");
   el.innerHTML = `<span>${TOOL_ICON[name] || "🔧"}</span><span>${esc(result?.message || name)}</span>`;
@@ -151,6 +156,7 @@ function renderMsg(m) {
 
 let lastMsgId = 0;
 async function loadMessages() {
+  await loadAlarms().catch(() => {});
   const { messages } = await api("/api/messages?limit=80");
   box.innerHTML = "";
   lastDay = null;
@@ -818,6 +824,7 @@ async function loadSettings() {
     for (const [k, v] of Object.entries(s)) if (form.elements[k] && form.elements[k].tagName === "INPUT") form.elements[k].value = v;
   }
   fillPickers(s);
+  renderLook(s);
   paintSummaries(s);
   const { last_7_days: rows } = await api("/api/usage");
   SUM.cost7 = rows.reduce((n, r) => n + (r.cost_usd || 0), 0);
@@ -886,6 +893,8 @@ function paintSummaries(s) {
   const g = STATE.calendars?.google?.configured, a = STATE.calendars?.apple?.configured;
   $("#st-cal").textContent = `Google ${g ? "✓" : "—"} · Apple ${a ? "✓" : "—"}`;
   if (SUM.voice) $("#st-voice").textContent = SUM.voice;
+  $("#st-look").innerHTML = `<i class="st-dot" style="background:${esc(accentHex(s.accent))}"></i>` +
+    esc(ACCENTS[s.accent] ? t("ac_" + s.accent) : t("ac_custom"));
   const m = (STATE.model_presets || []).find((p) => p.id === s.chat_model);
   $("#st-model").textContent = m ? m.label.replace(/^Claude /, "") : (s.chat_model || "").split("/").pop();
   if (SUM.cost7 != null) $("#st-usage").textContent = t("cost_7d", { cost: SUM.cost7 === 0 ? "$0" : `$${SUM.cost7 < 0.1 ? SUM.cost7.toFixed(3) : SUM.cost7.toFixed(2)}` });
@@ -1191,6 +1200,248 @@ $("#voice-test").addEventListener("click", async () => {
   if (!res.ok) { $("#voice-saved").textContent = (await res.json().catch(() => ({}))).error || res.statusText; return; }
   new Audio(URL.createObjectURL(await res.blob())).play();
 });
+
+// ---------------------------------------------------------------- appearance: theme colour
+// One base colour → the light and dark shades the stylesheet uses. "sage" is the stylesheet's own green.
+const ACCENTS = { sage: "#3f6f5e", teal: "#2b7a78", ocean: "#2f6aa3", indigo: "#5457b0", plum: "#85508a",
+  rose: "#b04f68", amber: "#a26a1c", graphite: "#4b5563" };
+const accentHex = (v) => ACCENTS[v] || (/^#[0-9a-f]{6}$/i.test(v || "") ? v : ACCENTS.sage);
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return [h, s * 100, l * 100];
+}
+function hslToRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return [f(0), f(8), f(4)];
+}
+function accentCss(hex) {
+  const [h, s, l] = hexToHsl(hex);
+  const hsl = (S, L) => `hsl(${h.toFixed(0)}, ${S.toFixed(0)}%, ${L.toFixed(0)}%)`;
+  const base = hsl(s, Math.min(l, 45));                      // dark enough for white text on it
+  const glow = hslToRgb(h, Math.min(s, 40), 62).join(", ");
+  return `:root { --accent: ${base}; --accent-ink: #fff; --accent-soft: ${hsl(Math.min(s, 45), 92)}; --bubble-me: ${base};
+    --accent-base: ${base}; --accent-glow: ${glow}; }
+  @media (prefers-color-scheme: dark) { :root { --accent: ${hsl(Math.min(s, 40), 62)}; --accent-ink: ${hsl(Math.min(s, 40), 10)};
+    --accent-soft: ${hsl(Math.min(s * .55, 20), 20)}; --bubble-me: ${hsl(Math.min(s, 35), 42)}; } }`;
+}
+function applyAccent(v) {
+  const css = !v || v === "sage" ? "" : accentCss(accentHex(v));
+  let st = $("#accent-css");
+  if (!st) { st = document.createElement("style"); st.id = "accent-css"; document.head.appendChild(st); }
+  st.textContent = css;
+  try { css ? localStorage.setItem("hb-accent-css", css) : localStorage.removeItem("hb-accent-css"); } catch { /* */ }
+}
+function renderLook(s) {
+  const cur = s.accent || "sage";
+  $("#swatches").innerHTML = Object.entries(ACCENTS).map(([k, hex]) =>
+    `<button type="button" class="swatch${k === cur ? " on" : ""}" data-v="${k}"><i style="background:${hex}"></i>${esc(t("ac_" + k))}</button>`).join("");
+  $("#own-colour").value = accentHex(cur);
+}
+async function saveAccent(v) {
+  applyAccent(v);
+  try {
+    const s = await api("/api/settings", { method: "PUT", body: { accent: v } });
+    STATE.settings.accent = s.accent;
+    renderLook(s);
+    paintSummaries(s);
+  } catch (err) { alert(err.message); applyAccent(STATE.settings.accent); }
+}
+$("#swatches").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) saveAccent(b.dataset.v); });
+$("#own-colour").addEventListener("input", (e) => applyAccent(e.target.value));     // preview while choosing
+$("#own-colour").addEventListener("change", (e) => saveAccent(e.target.value));
+
+// ---------------------------------------------------------------- Tools: alarms & timers
+// A web page can't set the phone's alarm clock: a card opens an iPhone Shortcut that does (homebase/alarms.py).
+let ALARMS = {};
+async function loadAlarms() {
+  const { alarms } = await api("/api/alarms");
+  ALARMS = Object.fromEntries(alarms.map((a) => [a.id, a]));
+  return alarms;
+}
+function alarmText(a) {
+  const what = a.kind === "timer" ? `⏱ ${t("alarm_min", { n: a.minutes })}` : `⏰ ${a.at}`;
+  return what + (a.label ? ` · ${a.label}` : "");
+}
+function alarmCard(a) {
+  const el = document.createElement("div");
+  el.className = "alarm-card" + (a.set_at ? " is-set" : "");
+  el.dataset.alarm = a.id;
+  el.innerHTML = `<span class="alarm-what">${esc(alarmText(a))}</span>
+    <button type="button">${esc(t(a.set_at ? "alarm_is_set" : "alarm_set_btn"))}</button>`;
+  el.querySelector("button").addEventListener("click", () => runAlarm(a));
+  return el;
+}
+async function runAlarm(a) {
+  try {
+    const r = await api(`/api/alarms/${a.id}`, { method: "POST" });
+    ALARMS[a.id] = r.alarm;
+    document.querySelectorAll(`.alarm-card[data-alarm="${a.id}"]`).forEach((el) => el.replaceWith(alarmCard(r.alarm)));
+    paintAlarmState(r.alarms);
+  } catch { /* still try the shortcut */ }
+  location.href = a.url;
+}
+function paintAlarmState(list) {
+  const today = new Date().toDateString();
+  const n = list.filter((a) => new Date(a.created_at).toDateString() === today).length;
+  $("#st-alarms").textContent = n ? t("st_alarms", { n }) : "";
+}
+async function renderAlarms() {
+  const list = await loadAlarms();
+  const box2 = $("#alarm-list");
+  box2.innerHTML = list.length ? "" : `<p class="muted small">${t("alarms_none")}</p>`;
+  list.forEach((a) => box2.appendChild(alarmCard(a)));
+  paintAlarmState(list);
+  const s = STATE.settings;
+  $("#alarm-steps").innerHTML = t("alarm_steps", { alarm: esc(s.alarm_shortcut), timer: esc(s.timer_shortcut) });
+  const f = $("#shortcut-form");
+  f.elements.alarm_shortcut.value = s.alarm_shortcut;
+  f.elements.timer_shortcut.value = s.timer_shortcut;
+}
+{
+  const form = $("#alarm-add");
+  let kind = "alarm";
+  $("#alarm-kind").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b) return;
+    kind = b.dataset.v;
+    $("#alarm-kind").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    form.elements.at.hidden = kind !== "alarm";
+    form.elements.minutes.hidden = kind !== "timer";
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = form.elements;
+    try {
+      await api("/api/alarms", { method: "POST", body: { kind, at: f.at.value, minutes: Number(f.minutes.value), label: f.label.value } });
+      f.label.value = "";
+      renderAlarms();
+    } catch (err) { alert(err.message); }
+  });
+  $("#shortcut-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await saveSettings(e.target);
+    renderAlarms();
+  });
+}
+
+// ---------------------------------------------------------------- Tools: the fridge
+let FRIDGE = null;
+const fmtQty = (q) => (Number.isInteger(q) ? String(q) : String(+q.toFixed(2)));
+async function fridgeCall(path, body) {
+  try {
+    FRIDGE = await api(path, body === undefined ? {} : { method: "POST", body });
+    renderFridge();
+  } catch (err) { alert(err.message); }
+}
+function renderFridge() {
+  const f = FRIDGE;
+  if (!f) return;
+  const have = f.items.filter((i) => i.qty > 0), out = f.items.filter((i) => i.qty <= 0);
+  const openBuy = f.shopping.filter((s) => !s.done);
+  $("#st-fridge").textContent = t("st_fridge", { n: have.length, b: openBuy.length });
+  // what's in the fridge, by group
+  const groups = f.cats.map((c) => [c, have.filter((i) => i.cat === c)]).filter(([, l]) => l.length);
+  $("#fridge-have").innerHTML = groups.length ? groups.map(([c, l]) => `<div class="fr-group"><div class="fr-cat">${esc(t("cat_" + c))}</div>` +
+    l.map((i) => `<div class="fr-row" data-id="${i.id}" data-name="${esc(i.name)}">
+      <button type="button" class="fr-name" data-act="cat">${esc(i.name)}</button>
+      <span class="fr-qty"><button type="button" data-act="minus" aria-label="−1">−</button>
+        <input type="number" min="0" step="any" inputmode="decimal" value="${fmtQty(i.qty)}" aria-label="${esc(i.name)}">
+        <button type="button" data-act="plus" aria-label="+1">+</button></span>
+      <span class="fr-unit">${esc(i.unit)}</span></div>`).join("") + "</div>").join("")
+    : `<p class="muted small">${t("fridge_empty")}</p>`;
+  // ran out
+  $("#fridge-out-box").hidden = !out.length;
+  $("#fridge-out-title").textContent = t("fridge_out", { n: out.length });
+  $("#fridge-out").innerHTML = out.map((i) => `<div class="fr-row out" data-id="${i.id}" data-name="${esc(i.name)}">
+      <span class="fr-name">${esc(i.name)}</span>
+      <button type="button" class="ghost small" data-act="buy">${t("need_buy")}</button>
+      <button type="button" class="ghost small" data-act="plus">+1</button>
+      <button type="button" class="ghost small" data-act="del" aria-label="×">×</button></div>`).join("");
+  // quick add: the usual things that aren't in the fridge right now
+  const haveNames = new Set(have.map((i) => i.name.toLowerCase()));
+  $("#fridge-quick").innerHTML = f.presets.filter((p) => !haveNames.has(p.name.toLowerCase()))
+    .map((p) => `<button type="button" class="chip" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("");
+  // shopping list
+  $("#shop-list").innerHTML = f.shopping.length ? f.shopping.map((s) => `<li class="${s.done ? "done" : ""}" data-id="${s.id}">
+      <button type="button" class="check${s.done ? " done" : ""}" data-act="${s.done ? "undo" : "done"}" aria-label="✓"></button>
+      <span>${esc(s.name)}${s.qty ? ` <span class="muted">${fmtQty(s.qty)}${s.unit ? " " + esc(s.unit) : ""}</span>` : ""}</span>
+      <button type="button" class="x" data-act="delete" aria-label="×">×</button></li>`).join("")
+    : `<li class="muted small">${t("shop_empty")}</li>`;
+  $("#shop-todo").disabled = !openBuy.length;
+}
+$("#fridge-have").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"), row = e.target.closest(".fr-row");
+  if (!b || !row) return;
+  const name = row.dataset.name;
+  if (b.dataset.act === "plus") fridgeCall("/api/fridge", { name, delta: 1 });
+  if (b.dataset.act === "minus") fridgeCall("/api/fridge", { name, delta: -1 });
+  if (b.dataset.act === "cat") {                           // tap a name → pick its group
+    const sel = document.createElement("select");
+    sel.innerHTML = FRIDGE.cats.map((c) => `<option value="${c}">${esc(t("cat_" + c))}</option>`).join("");
+    sel.value = FRIDGE.items.find((i) => String(i.id) === row.dataset.id)?.cat || "other";
+    sel.className = "fr-cat-pick";
+    b.replaceWith(sel);
+    sel.focus();
+    sel.addEventListener("change", () => fridgeCall("/api/fridge", { name, cat: sel.value }));
+    sel.addEventListener("blur", () => setTimeout(renderFridge, 150));
+  }
+});
+$("#fridge-have").addEventListener("change", (e) => {
+  const row = e.target.closest(".fr-row");
+  if (row && e.target.matches("input")) fridgeCall("/api/fridge", { name: row.dataset.name, qty: Number(e.target.value) || 0 });
+});
+$("#fridge-out").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"), row = e.target.closest(".fr-row");
+  if (!b || !row) return;
+  if (b.dataset.act === "plus") fridgeCall("/api/fridge", { name: row.dataset.name, delta: 1 });
+  if (b.dataset.act === "buy") fridgeCall("/api/fridge/shop", { name: row.dataset.name });
+  if (b.dataset.act === "del") api(`/api/fridge/${row.dataset.id}`, { method: "DELETE" }).then((f) => { FRIDGE = f; renderFridge(); });
+});
+$("#fridge-quick").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-name]");
+  if (b) fridgeCall("/api/fridge", { name: b.dataset.name, delta: 1 });
+});
+$("#fridge-add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  fridgeCall("/api/fridge", { name: f.name.value, delta: Number(f.qty.value) || 1, unit: f.unit.value || undefined })
+    .then(() => { f.name.value = ""; f.unit.value = ""; f.qty.value = 1; });
+});
+$("#shop-add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fridgeCall("/api/fridge/shop", { name: e.target.elements.name.value }).then(() => (e.target.elements.name.value = ""));
+});
+$("#shop-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"), li = e.target.closest("li[data-id]");
+  if (b && li) fridgeCall(`/api/fridge/shop/${li.dataset.id}`, { action: b.dataset.act });
+});
+$("#shop-todo").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/fridge/shop/todo", { method: "POST" });
+    FRIDGE = r;
+    $("#shop-msg").textContent = t("shop_copied");
+    setTimeout(() => ($("#shop-msg").textContent = ""), 2000);
+  } catch (err) { $("#shop-msg").textContent = err.message; }
+});
+
+async function loadTools() {
+  const s = await api("/api/settings");
+  renderCalCard(s);
+  fillPro(s);
+  paintSummaries(s);
+  renderNotif().catch((err) => ($("#notif-status").textContent = err.message));
+  fridgeCall("/api/fridge");
+  renderAlarms().catch(() => {});
+}
 
 // ---------------------------------------------------------------- start
 swReg()?.catch(() => {});

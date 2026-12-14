@@ -151,6 +151,7 @@ class MockClient:
     Rules (so the demo still does something useful without an API key):
       * "todo: buy milk"            -> calls the add_todo tool
       * "event: dentist"            -> calls add_event for tomorrow 3pm
+      * "alarm: 7:30 wake up" / "timer: 25 pasta" / "buy: eggs, milk" / "ate: eggs 2" -> the Tools
       * after a tool result          -> confirms what the tool did
       * anything else                -> a friendly echo
     `complete(json_mode=True)` turns sentences like "I like ..." / "我喜欢…" into memory candidates.
@@ -159,6 +160,10 @@ class MockClient:
     name = "mock"
     _TODO = re.compile(r"^\s*(todo|待办)\s*[:：]\s*(.+)$", re.I)
     _EVENT = re.compile(r"^\s*(event|日程)\s*[:：]\s*(.+)$", re.I)
+    _ALARM = re.compile(r"^\s*(alarm|闹钟)\s*[:：]\s*(\d{1,2}[:：.]\d{2})\s*(.*)$", re.I)
+    _TIMER = re.compile(r"^\s*(timer|计时)\s*[:：]\s*(\d+)\s*(?:min\w*|分钟)?\s*(.*)$", re.I)
+    _BUY = re.compile(r"^\s*(buy|要买)\s*[:：]\s*(.+)$", re.I)
+    _ATE = re.compile(r"^\s*(ate|吃了)\s*[:：]\s*(.+?)\s*(\d+)?\s*$", re.I)
     _LIKE = re.compile(r"(I (?:really )?(?:like|love|prefer)[^.!?\n]*|我(?:很|超|最)?(?:喜欢|爱吃|讨厌|不喜欢)[^。！？\n]*)", re.I)
 
     async def stream(self, model, messages, tools=None, max_tokens=1200, reasoning="off"):
@@ -179,7 +184,21 @@ class MockClient:
                 yield {"type": "done", "usage": {}, "model": "mock", "finish_reason": "stop"}
                 return
             m_todo, m_event = self._TODO.match(user_text), self._EVENT.match(user_text)
-            if m_todo and "add_todo" in tool_names:
+            m_alarm, m_timer = self._ALARM.match(user_text), self._TIMER.match(user_text)
+            m_buy, m_ate = self._BUY.match(user_text), self._ATE.match(user_text)
+            if m_alarm and "set_alarm" in tool_names:
+                yield {"type": "tool_call", "id": "mock_1", "name": "set_alarm",
+                       "arguments": {"time": m_alarm.group(2).replace("：", ":"), "label": m_alarm.group(3).strip()}}
+            elif m_timer and "start_timer" in tool_names:
+                yield {"type": "tool_call", "id": "mock_1", "name": "start_timer",
+                       "arguments": {"minutes": int(m_timer.group(2)), "label": m_timer.group(3).strip()}}
+            elif m_buy and "add_to_shopping_list" in tool_names:
+                yield {"type": "tool_call", "id": "mock_1", "name": "add_to_shopping_list",
+                       "arguments": {"items": [{"name": x.strip()} for x in re.split(r"[,，、]", m_buy.group(2)) if x.strip()]}}
+            elif m_ate and "update_pantry" in tool_names:
+                yield {"type": "tool_call", "id": "mock_1", "name": "update_pantry",
+                       "arguments": {"items": [{"name": m_ate.group(2).strip(), "delta": -int(m_ate.group(3) or 1)}]}}
+            elif m_todo and "add_todo" in tool_names:
                 yield {"type": "tool_call", "id": "mock_1", "name": "add_todo",
                        "arguments": {"title": m_todo.group(2).strip()}}
             elif m_event and "add_event" in tool_names:

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from . import config, db, i18n, memory, push, schedule
+from . import alarms, config, db, i18n, memory, pantry, push, schedule
 from .calendars import apple
 
 
@@ -84,6 +84,9 @@ def capabilities_line() -> str:
 def context_block(user_text: str) -> tuple[str, list[dict]]:
     recalled = memory.recall(user_text)
     parts = [schedule.agenda_block(), capabilities_line()]
+    for extra in (alarms.context_line(), pantry.context_block(user_text)):
+        if extra:
+            parts.append(extra)
     if recalled:
         parts.append("Possibly relevant memories:\n" + "\n".join(f"- {m['content']}" for m in recalled))
     return ("<context>\n(Reference only. Use it when it helps answer this message; don't recite it.)\n\n"
