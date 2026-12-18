@@ -7,6 +7,7 @@
 | embedder | hit@1 | hit@3 | recall@3 | recall@6 | precision@3 | MRR |
 |---|---|---|---|---|---|---|
 | hashing-v1 | 35% | 53% | 50% | 57% | 18% | 0.48 |
+| sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 | 77% | 93% | 93% | 96% | 33% | 0.86 |
 
 ## As deployed (top 6, above the threshold — what the model actually sees)
 
