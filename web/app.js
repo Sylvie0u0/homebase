@@ -15,6 +15,22 @@ async function api(path, opts = {}) {
   return data;
 }
 
+/* Text size on computers (side bar, bottom left): kept per browser, since every screen is different. */
+function showSize() {
+  const v = document.documentElement.dataset.size || "";
+  document.querySelectorAll("#ui-size button").forEach((b) => { b.classList.toggle("on", b.dataset.size === v); b.setAttribute("aria-pressed", b.dataset.size === v); });
+}
+document.querySelector("#ui-size").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const v = b.dataset.size;
+  if (v) document.documentElement.dataset.size = v; else delete document.documentElement.dataset.size;
+  try { v ? localStorage.setItem("hb-size", v) : localStorage.removeItem("hb-size"); } catch { /* */ }
+  showSize();
+  if ($("#page-today").classList.contains("active")) loadToday();      // how many items fit in a day changes
+});
+showSize();
+
 let STATE = {};
 const TZ = () => STATE.settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 const LOC = () => t("locale");
@@ -34,11 +50,11 @@ function show(page) {
   if (page !== "sub" && typeof closeSub === "function") closeSub();
   currentPage = page;
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === `page-${page}`));
-  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.page === (TAB_OF[page] || page)));
+  document.querySelectorAll(".tabs [data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === (TAB_OF[page] || page)));
   loaders[page]?.();
   if (page === "chat") { $("#chat-badge").hidden = true; scrollDown(); }
 }
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
+document.querySelectorAll(".tabs [data-page]").forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-back]"); if (b) show(b.dataset.back); });
 
 async function refreshState() {
@@ -78,6 +94,10 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#think-menu")
 // ---------------------------------------------------------------- chat
 const box = $("#messages");
 const scrollDown = () => (box.scrollTop = box.scrollHeight);
+// a photo gets its height only once it has loaded: if we were at the bottom, stay there
+box.addEventListener("load", (e) => {
+  if (e.target.tagName === "IMG" && box.scrollHeight - box.scrollTop - box.clientHeight < e.target.clientHeight + 40) scrollDown();
+}, true);
 let lastDay = null;
 
 function addDaySep(iso) {
@@ -352,7 +372,8 @@ function chipHtml(x) {
 }
 function gridMax() {                        // how many chips fit in one cell at this screen height
   const cell = $("#cal-days .gcell:not(.other)");
-  return Math.max(1, Math.floor(((cell ? cell.clientHeight : 100) - 26) / 17));
+  const [head, chip] = matchMedia("(min-width: 900px)").matches ? [36, 23] : [26, 17];   // computers get bigger chips
+  return Math.max(1, Math.floor(((cell ? cell.clientHeight : 100) - head) / chip));
 }
 
 async function loadToday() {

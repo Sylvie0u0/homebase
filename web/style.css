@@ -122,6 +122,7 @@ table.usage td, table.usage th { text-align: left; padding: 4px 6px; border-top:
   main, .tabs { max-width: 720px; margin: 0 auto; width: 100%; }
   .tabs { left: 50%; transform: translateX(-50%); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 }
+.ui-size { display: none; }                       /* only in the side bar on computers */
 .todo-form { margin-top: 10px; gap: 8px; }
 .todo-form .row { margin-top: 0; }
 .todo-form .row button { flex: 0 0 auto; }
@@ -623,3 +624,83 @@ body.typing .rec-bar { padding-bottom: 10px; }
 .screen-card img { width: 100%; max-width: 240px; border-radius: 10px; margin-top: 6px; border: 1px solid var(--line); cursor: zoom-in; }
 .tool.screen-card { border-radius: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; max-width: 270px; }
 .tool.screen-card img { margin-top: 0; }
+
+/* ---- computer screens (window ≥ 900px): bigger text and pictures, the tab bar becomes a side bar. Phones are untouched. ---- */
+@media (min-width: 900px) {
+  :root { --side-w: 208px; --tabs-h: 0px; --page-w: 860px; --ui: 1.08; }
+  main { max-width: none; margin: 0; width: auto; margin-left: var(--side-w); }
+  .banner { margin-left: var(--side-w); }
+  .page { zoom: var(--ui); }                       /* one knob: every text size, icon and picture grows together */
+
+  .tabs, body.typing .tabs { display: flex; flex-direction: column; gap: 4px; top: 0; bottom: 0; left: 0; right: auto; transform: none;
+    width: var(--side-w); height: auto; margin: 0; padding: 22px 12px; border: 0; border-right: 1px solid var(--line); }
+  .tabs button { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 11px 14px; border-radius: 12px; font-size: 16px; }
+  .tabs button:hover { background: var(--bg); }
+  .tabs button.active { background: var(--accent-soft); }
+  .tabs button span { font-size: 21px; }
+  .badge, .badge.dot { left: auto; right: 14px; top: 50%; transform: translateY(-50%); }
+  .hub-card .badge { top: 12px; right: 12px; transform: none; }
+
+  /* a readable column in the middle of a wide window */
+  .top, .search-bar { width: 100%; max-width: var(--page-w); margin-inline: auto; padding-top: 22px; padding-inline: 24px; }
+  .search-ico { left: 34px; top: 32px; }
+  .top h1, .gcal-head .cal-title-btn { font-size: 25px; }
+  .messages, .search-results, .scroll { padding-inline: max(24px, calc((100% - var(--page-w)) / 2 + 24px)); padding-bottom: 32px; }
+  .composer, .photo-preview, .rec-bar { padding-inline: max(24px, calc((100% - var(--page-w)) / 2 + 24px)); }
+  .composer, .rec-bar, body.typing .composer, body.typing .rec-bar { padding-top: 12px; padding-bottom: 18px; }
+  .back-latest { bottom: 96px; }
+
+  /* chat */
+  .messages { gap: 10px; }
+  .msg { max-width: 72%; padding: 10px 15px; line-height: 1.55; }
+  .tool, .notice, .day-sep { font-size: 14px; }
+  .msg-img { max-width: 340px; max-height: 340px; }
+  .tool.screen-card { max-width: 480px; }
+  .screen-card img { max-width: 100%; }
+  .photo-preview img { width: 88px; height: 88px; }
+
+  /* tools & settings */
+  .hub { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .hub-card { padding: 18px; min-height: 132px; transition: border-color .15s; }
+  .hub-card:hover { border-color: var(--accent); }
+  .hub-ico { font-size: 28px; }
+  .hub-card b { font-size: 17px; }
+  .hub-sub, .hub-state { font-size: 13.5px; }
+  .mem-item { font-size: 15px; }
+  .mem-item .tag { font-size: 12px; }
+
+  /* fridge: a bit wider, larger labels */
+  .frz { width: 100%; max-width: 660px; margin-inline: auto; }
+  .frz .fr-name, .frz .fr-qty input { font-size: 15.5px; }
+  .frz .fr-cat, .frz .fr-unit { font-size: 12.5px; }
+  .frz .fr-row { min-height: 38px; }
+  .frz .fr-qty button { width: 24px; height: 24px; }
+
+  /* calendar uses the whole window; a day opens as a panel on the right */
+  .cal-page, body.typing .cal-page { padding-bottom: 0; }
+  .gcal-head { padding: 22px 24px 10px; }
+  .gcal-week { font-size: 13px; padding-bottom: 6px; }
+  .gcell { padding: 6px 6px 4px; }
+  .gcell .d { font-size: 14px; width: 24px; height: 24px; line-height: 24px; }
+  .gchip { font-size: 12.5px; line-height: 20px; height: 20px; padding: 0 6px; margin-bottom: 3px; text-overflow: ellipsis; }
+  .gchip.todo { line-height: 18px; }
+  .gmore { font-size: 12px; }
+  .gcal-bottom { padding: 12px 24px; }
+  .gcal-todo { font-size: 15px; }
+  .gcal-todo .next { font-size: 13.5px; }
+  .cal-sheet { flex-direction: row; justify-content: flex-end; }
+  .cal-sheet .daysheet { width: 380px; max-height: none; height: 100%; border-radius: 0; padding: 24px 22px; box-shadow: -6px 0 24px rgba(0, 0, 0, .1); }
+  .cal-sheet .grab { display: none; }
+}
+@media (min-width: 900px) {
+  :root[data-size=s] { --ui: 1; } :root[data-size=l] { --ui: 1.2; } :root[data-size=xl] { --ui: 1.32; }
+  .ui-size { display: block; margin-top: auto; padding: 0 2px; font-size: 13px; color: var(--muted); }
+  .ui-size > div { display: flex; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .tabs .ui-size button { flex: 1; justify-content: center; padding: 7px 0; border-radius: 0; font-size: 13px; }
+  .tabs .ui-size button.on { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+}
+@media (min-width: 1500px) {
+  :root { --ui: 1.2; --side-w: 232px; }
+  :root[data-size=s] { --ui: 1.08; } :root[data-size=l] { --ui: 1.32; } :root[data-size=xl] { --ui: 1.45; }
+  .tabs > button { font-size: 17.5px; }
+}

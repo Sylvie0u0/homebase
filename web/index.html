@@ -16,6 +16,7 @@
   (function () {
     try {
       var css = localStorage.getItem("hb-accent-css");
+      var size = localStorage.getItem("hb-size"); if (size) document.documentElement.dataset.size = size;
       if (css) { var st = document.createElement("style"); st.id = "accent-css"; st.textContent = css; document.head.appendChild(st); }
     } catch (e) {}
   })();
@@ -464,6 +465,9 @@
     <button data-page="today"><span>📅</span><b data-i18n="tab_today"></b></button>
     <button data-page="tools"><span>🧰</span><b data-i18n="tab_tools"></b><i class="badge" id="mem-badge" hidden></i></button>
     <button data-page="settings"><span>⚙️</span><b data-i18n="tab_settings"></b></button>
+    <div class="ui-size" id="ui-size"><span data-i18n="ui_size"></span>
+      <div role="group"><button type="button" data-size="s" data-i18n="size_s"></button><button type="button" data-size="" data-i18n="size_m"></button>
+        <button type="button" data-size="l" data-i18n="size_l"></button><button type="button" data-size="xl" data-i18n="size_xl"></button></div></div>
   </nav>
 
   <script src="/static/i18n.js"></script>
