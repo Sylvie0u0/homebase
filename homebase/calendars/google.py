@@ -16,8 +16,8 @@ from dateutil.rrule import rrulestr
 
 from .. import config, db, schedule
 
-WINDOW_PAST_DAYS = 1
-WINDOW_FUTURE_DAYS = 30
+WINDOW_PAST_DAYS = 92         # about three months back …
+WINDOW_FUTURE_DAYS = 183      # … and half a year ahead; the window moves along with today on every sync
 STATE = {"status": "not synced yet"}
 
 
