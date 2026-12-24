@@ -9,6 +9,8 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.registration.showNotification(d.title || "Homebase", {
     body: d.body || "",
     tag: d.tag || undefined,
+    renotify: !!(d.tag && d.tag.startsWith("call-")),     // an incoming call buzzes on every notification
+    vibrate: d.tag && d.tag.startsWith("call-") ? [400, 200, 400] : undefined,
     icon: "/static/icon-192.png",
     badge: "/static/icon-192.png",
     data: { url: d.url || "/" },

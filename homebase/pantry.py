@@ -7,6 +7,8 @@
 * Checking an item off the shopping list adds it to the fridge; buying something also checks off the
   matching shopping item.
 * The assistant only sees the fridge when the conversation is about food (see `context_block`).
+* Quick-add buttons are the user's own; anything bought on AUTO_QUICK_DAYS different days gets one by
+  itself (unless the user removed that button before).
 """
 from __future__ import annotations
 
@@ -16,8 +18,9 @@ from datetime import datetime, timedelta, timezone
 from . import db, i18n, schedule
 
 CATS = ("produce", "protein", "frozen", "staples", "snacks", "condiments", "other")
+AUTO_QUICK_DAYS = 3          # bought on this many different days → it gets a quick-add button
 
-# (English, 中文, unit en, unit zh, category) — the quick-add buttons
+# (English, 中文, unit en, unit zh, category) — common foods, used to guess a new item's group and unit
 PRESETS = [
     ("Eggs", "鸡蛋", "", "个", "protein"), ("Milk", "牛奶", "carton", "盒", "protein"),
     ("Yogurt", "酸奶", "cup", "盒", "protein"), ("Cheese", "芝士", "pack", "包", "protein"),
@@ -74,9 +77,46 @@ def preset_unit(name: str) -> str:
     return ""
 
 
-def presets() -> list[dict]:
-    zh = i18n.lang() == "zh"
-    return [{"name": p[1] if zh else p[0], "unit": p[3] if zh else p[2], "cat": p[4]} for p in PRESETS]
+# ---- quick-add buttons ------------------------------------------------------------------------------
+
+def quick_list() -> list[dict]:
+    return db.query("SELECT * FROM quick_add WHERE hidden = 0 ORDER BY id")
+
+
+def quick_add(name: str, unit: str = "") -> dict:
+    name = re.sub(r"\s+", " ", (name or "").strip())[:60]
+    if not name:
+        raise ValueError("missing name")
+    row = db.one("SELECT * FROM quick_add WHERE name = ? COLLATE NOCASE", (name,))
+    if row:
+        db.execute("UPDATE quick_add SET hidden = 0, source = 'user', unit = ? WHERE id = ?",
+                   ((unit or row["unit"]).strip()[:12], row["id"]))
+        return db.one("SELECT * FROM quick_add WHERE id = ?", (row["id"],))
+    have = find(name)
+    unit = (unit or (have["unit"] if have else "") or preset_unit(name)).strip()[:12]
+    cur = db.execute("INSERT INTO quick_add(name, unit, source, created_at) VALUES (?,?,?,?)",
+                     (have["name"] if have else name, unit, "user", db.now_iso()))
+    return db.one("SELECT * FROM quick_add WHERE id = ?", (cur.lastrowid,))
+
+
+def quick_remove(qid: int) -> None:
+    # kept as hidden, so buying it again doesn't bring the button back by itself
+    db.execute("UPDATE quick_add SET hidden = 1 WHERE id = ?", (qid,))
+
+
+def buy_days(name: str) -> int:
+    """On how many different (local) days the amount went up — tapping + three times in a row is one day."""
+    tz = schedule.tz()
+    rows = db.query("SELECT at FROM pantry_log WHERE name = ? COLLATE NOCASE AND after > before", (name,))
+    return len({datetime.fromisoformat(r["at"]).astimezone(tz).date() for r in rows})
+
+
+def _maybe_auto_quick(name: str, unit: str) -> None:
+    if db.one("SELECT id FROM quick_add WHERE name = ? COLLATE NOCASE", (name,)):
+        return                                  # already a button, or removed by the user
+    if buy_days(name) >= AUTO_QUICK_DAYS:
+        db.execute("INSERT INTO quick_add(name, unit, source, created_at) VALUES (?,?,?,?)",
+                   (name, unit or "", "auto", db.now_iso()))
 
 
 # ---- the fridge ------------------------------------------------------------------------------------
@@ -131,9 +171,11 @@ def change(name: str, qty: float | None = None, delta: float | None = None, unit
                     cat or guess_cat(name), 1 if cat else 0, by, now))
     if after != before:
         db.execute("INSERT INTO pantry_log(name, before, after, by, at) VALUES (?,?,?,?,?)", (name, before, after, by, now))
-    if after > before:                      # bought some → it's off the shopping list
+    row = find(name)
+    if after > before:                      # bought some → it's off the shopping list, and maybe a quick-add button
         db.execute("UPDATE shopping SET done = 1, done_at = ? WHERE done = 0 AND name = ? COLLATE NOCASE", (now, name))
-    return find(name)
+        _maybe_auto_quick(row["name"], row["unit"])
+    return row
 
 
 def delete(item_id: int) -> None:

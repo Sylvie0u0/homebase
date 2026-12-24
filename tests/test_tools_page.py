@@ -100,7 +100,7 @@ def test_tools_update_pantry_and_shopping_list():
 def test_fridge_routes():
     with TestClient(app) as c:
         f = c.get("/api/fridge").json()
-        assert f["items"] == [] and len(f["presets"]) == len(pantry.PRESETS) and "frozen" in f["cats"]
+        assert f["items"] == [] and f["quick"] == [] and "frozen" in f["cats"]
         f = c.post("/api/fridge", json={"name": "Eggs", "delta": 1}).json()
         eid = f["items"][0]["id"]
         assert c.post("/api/fridge", json={"name": "Eggs", "qty": "abc"}).status_code == 400
@@ -113,9 +113,61 @@ def test_fridge_routes():
         assert c.delete(f"/api/fridge/{eid}").json()["items"][0]["name"] == "番茄"
 
 
-def test_presets_follow_the_language():
-    db.set_setting("language", "zh")
-    assert pantry.presets()[0] == {"name": "鸡蛋", "unit": "个", "cat": "protein"}
+def test_quick_add_buttons_are_the_users_own():
+    assert pantry.quick_list() == []                         # no ready-made buttons any more
+    pantry.change("Oat milk", qty=1, unit="carton")
+    q = pantry.quick_add("oat milk")
+    assert (q["name"], q["unit"], q["source"]) == ("Oat milk", "carton", "user")
+    assert pantry.quick_add("Oat Milk")["id"] == q["id"]     # not twice
+    assert pantry.quick_add("鸡蛋")["unit"] == "个"           # a common food gets its usual unit
+    pantry.quick_remove(q["id"])
+    assert [x["name"] for x in pantry.quick_list()] == ["鸡蛋"]
+    try:
+        pantry.quick_add("  ")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError
+
+
+def _bought_on(name, days_ago):
+    from datetime import datetime, timedelta, timezone
+    at = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+    db.execute("INSERT INTO pantry_log(name, before, after, by, at) VALUES (?,?,?,?,?)", (name, 0, 1, "user", at))
+
+
+def test_bought_on_three_different_days_becomes_a_button():
+    for _ in range(5):                                       # tapping + five times today = one day
+        pantry.change("Yogurt", delta=1)
+    assert pantry.buy_days("Yogurt") == 1 and pantry.quick_list() == []
+    _bought_on("Yogurt", 3)
+    pantry.change("Yogurt", delta=-5)                        # eating doesn't count
+    assert pantry.quick_list() == []
+    _bought_on("Yogurt", 9)
+    pantry.change("yogurt", delta=1)                         # the 3rd day it went up
+    q = pantry.quick_list()
+    assert [(x["name"], x["source"]) for x in q] == [("Yogurt", "auto")]
+
+
+def test_a_removed_button_does_not_come_back_by_itself():
+    for d in (1, 2, 3):
+        _bought_on("Chips", d)
+    pantry.change("Chips", delta=1)
+    qid = pantry.quick_list()[0]["id"]
+    pantry.quick_remove(qid)
+    _bought_on("Chips", 5)
+    pantry.change("Chips", delta=1)
+    assert pantry.quick_list() == []
+    assert pantry.quick_add("Chips")["source"] == "user" and len(pantry.quick_list()) == 1   # but can be re-added by hand
+
+
+def test_quick_routes():
+    with TestClient(app) as c:
+        f = c.post("/api/fridge/quick", json={"name": "Oat milk", "unit": "carton"}).json()
+        qid = f["quick"][0]["id"]
+        assert f["auto_quick_days"] == 3
+        assert c.post("/api/fridge/quick", json={"name": ""}).status_code == 400
+        assert c.delete(f"/api/fridge/quick/{qid}").json()["quick"] == []
 
 
 # ---- alarms & timers -----------------------------------------------------------------------------

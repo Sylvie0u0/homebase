@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from . import alarms, config, db, i18n, memory, pantry, push, schedule
+from . import alarms, config, db, i18n, memory, pantry, push, schedule, weather
 from .calendars import apple
 
 
@@ -54,6 +54,8 @@ def history(limit: int | None = None, before_id: int | None = None) -> list[dict
             text = r["content"]
             if r.get("image"):                                 # old photos aren't re-sent (tokens); a note is enough
                 text = f"{i18n.t('photo_note')} {text}".strip()
+            if r.get("voice"):
+                text = f"(voice message) {text}"
             if out and out[-1]["role"] == r["role"]:          # merge consecutive same-role rows
                 out[-1]["content"] += "\n" + text
             else:
@@ -84,7 +86,7 @@ def capabilities_line() -> str:
 def context_block(user_text: str) -> tuple[str, list[dict]]:
     recalled = memory.recall(user_text)
     parts = [schedule.agenda_block(), capabilities_line()]
-    for extra in (alarms.context_line(), pantry.context_block(user_text)):
+    for extra in (weather.context_line(), alarms.context_line(), pantry.context_block(user_text)):
         if extra:
             parts.append(extra)
     if recalled:
@@ -102,6 +104,10 @@ CALL_NOTE = ("(Voice call: the user is talking out loud and will hear your reply
              "and dates the way people say them. Reply in the language they spoke. Your tools still work.)")
 
 
+CAM_NOTE = ("(Their camera is on: the photo is what it sees right now, as they talk. Look at it before you answer "
+            "and mention only what helps — they can't see you looking. If it's too dark or blurry to tell, say so.)")
+
+
 def build(user_text: str, user_msg_id: int, model: str, image_url: str | None = None,
           call: bool = False) -> tuple[list[dict], dict]:
     """Messages for one chat request, plus debug info (what was recalled, sizes)."""
@@ -113,7 +119,14 @@ def build(user_text: str, user_msg_id: int, model: str, image_url: str | None = 
         hist[-1] = {**hist[-1], "content": _cached(hist[-1]["content"])}
     msgs += hist
     ctx, recalled = context_block(user_text)
-    text = f"{user_text}\n\n{ctx}" + (f"\n\n{CALL_NOTE}" if call else "")
+    earlier = ""
+    if call:
+        from . import call as callmod                      # here, not at the top: call imports chat imports context
+        s = callmod.running_summary()
+        if s:
+            earlier = f"\n\n(Earlier in this call, no longer in the history above: {s})"
+    text = f"{user_text}\n\n{ctx}" + (f"\n\n{CALL_NOTE}" if call else "") + earlier + \
+        (f"\n\n{CAM_NOTE}" if call and image_url else "")
     if image_url:
         msgs.append({"role": "user", "content": [{"type": "text", "text": text},
                                                  {"type": "image_url", "image_url": {"url": image_url}}]})

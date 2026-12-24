@@ -171,6 +171,25 @@ MIGRATIONS: list[str] = [
         created_at TEXT NOT NULL
     );
     """,
+    # 8 — the fridge's quick-add buttons: the user's own, plus things bought on 3 different days
+    """
+    CREATE TABLE quick_add (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        unit TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'user',      -- user | auto
+        hidden INTEGER NOT NULL DEFAULT 0,        -- removed by the user: kept so it isn't added back by itself
+        created_at TEXT NOT NULL
+    );
+    """,
+    # 9 — call follow-ups: voice messages, the assistant calling the user, call summaries
+    """
+    ALTER TABLE messages ADD COLUMN voice TEXT;              -- the user's recording (file in uploads/)
+    ALTER TABLE calls ADD COLUMN direction TEXT NOT NULL DEFAULT 'out';   -- out = the user called; in = it called them
+    ALTER TABLE calls ADD COLUMN status TEXT NOT NULL DEFAULT 'done';     -- ringing | active | done | missed | declined
+    ALTER TABLE calls ADD COLUMN reason TEXT;
+    ALTER TABLE calls ADD COLUMN summary TEXT;
+    """,
 ]
 
 

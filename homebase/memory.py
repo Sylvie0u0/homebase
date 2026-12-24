@@ -8,13 +8,43 @@ Design (human-in-the-loop):
        - recall : everything else; pulled in only when the current message is about it
   4. Rejected candidates are kept and shown to the summarizer next time ("don't propose things
      like these"), so it learns what this user does not want remembered.
+  5. Categories are open: the seven starter ones below have translated names in the UI, and the
+     summarizer may open a new short one when nothing fits. "Sort categories" and the weekly
+     "stale check" (summarizer.py) send their suggestions through the same review queue.
+
+Candidate actions: add · update (rewrite, or move to another category) · delete · check (ask the user
+whether an old memory is still true).
 """
 from __future__ import annotations
 
 from . import config, db, embed
 
 KINDS = ("always", "recall")
-CATEGORIES = ("profile", "people", "preferences", "school", "health_habits", "goals", "other")
+CATEGORIES = ("profile", "people", "preferences", "school", "health_habits", "goals", "other")    # starter set
+ACTIONS = ("add", "update", "delete", "check")
+# names a model (or the user) might write for a starter category, in either language → its key
+_ALIASES = {"profile": ("个人", "关于我", "about", "about me", "basics", "基本信息"), "people": ("人", "人物", "朋友", "家人", "person"),
+            "preferences": ("喜好", "偏好", "likes", "preference"), "school": ("学校", "学业", "课业", "study", "studies"),
+            "health_habits": ("习惯", "habits", "health", "健康", "routine", "作息"), "goals": ("目标", "goal", "plans"),
+            "other": ("其他", "misc", "")}
+MAX_CATEGORY = 24
+
+
+def clean_category(c) -> str:
+    """Any short name. Starter categories are matched in either language so 学校 and school stay one group."""
+    c = " ".join(str(c or "").split())[:MAX_CATEGORY]
+    low = c.lower()
+    for key, names in _ALIASES.items():
+        if low == key or low in names:
+            return key
+    return c or "other"
+
+
+def categories() -> list[str]:
+    """Categories in use (most used first), then the unused starter ones."""
+    rows = db.query("SELECT category, COUNT(*) AS n FROM memories WHERE deleted = 0 GROUP BY category ORDER BY n DESC")
+    used = [r["category"] for r in rows]
+    return used + [c for c in CATEGORIES if c not in used]
 
 
 # ---- memories ------------------------------------------------------------------
@@ -36,7 +66,7 @@ def add(content: str, kind: str = "recall", category: str = "other", source: str
     if not content:
         raise ValueError("empty memory")
     kind = kind if kind in KINDS else "recall"
-    category = category if category in CATEGORIES else "other"
+    category = clean_category(category)
     now = db.now_iso()
     cur = db.execute("INSERT INTO memories(content, kind, category, source, created_at, updated_at) "
                      "VALUES(?,?,?,?,?,?)", (content, kind, category, source, now, now))
@@ -47,13 +77,18 @@ def update(mid: int, **fields) -> dict | None:
     allowed = {k: v for k, v in fields.items() if k in ("content", "kind", "category") and v is not None}
     if "kind" in allowed and allowed["kind"] not in KINDS:
         allowed.pop("kind")
-    if "category" in allowed and allowed["category"] not in CATEGORIES:
-        allowed.pop("category")
+    if "category" in allowed:
+        allowed["category"] = clean_category(allowed["category"])
     if allowed:
         sets = ", ".join(f"{k} = ?" for k in allowed)
         db.execute(f"UPDATE memories SET {sets}, updated_at = ? WHERE id = ?",
                    (*allowed.values(), db.now_iso(), mid))
     return get(mid)
+
+
+def touch(mid: int) -> None:
+    """Confirmed still true: counts as freshly updated for the next stale check."""
+    db.execute("UPDATE memories SET updated_at = ? WHERE id = ?", (db.now_iso(), mid))
 
 
 def delete(mid: int) -> None:
@@ -99,26 +134,42 @@ def pending_count() -> int:
     return db.one("SELECT COUNT(*) AS n FROM memory_candidates WHERE status = 'pending'")["n"]
 
 
-def propose(action: str, content: str, kind: str = "recall", category: str = "other",
-            reason: str = "", target_id: int | None = None) -> dict | None:
-    """Queue a candidate. Returns None when it is invalid or the review queue is full."""
+def propose(action: str, content: str, kind: str = "recall", category: str | None = None,
+            reason: str = "", target_id: int | None = None, capped: bool = True) -> dict | None:
+    """Queue a candidate. Returns None when it is invalid, a repeat, or the review queue is full.
+    `capped=False` for things the user asked for (sort categories, stale check): they skip the queue limit."""
     content = (content or "").strip()
-    if action not in ("add", "update") or not content:
+    if action not in ACTIONS:
         return None
-    if action == "update" and not (target_id and get(int(target_id))):
+    target = None
+    if action != "add":
+        try:
+            target = get(int(target_id)) if target_id else None
+        except (TypeError, ValueError):
+            target = None
+        if not target:
+            return None
+        if action in ("delete", "check"):
+            content = target["content"]
+        if db.one("SELECT id FROM memory_candidates WHERE status = 'pending' AND target_id = ?", (target["id"],)):
+            return None                                   # one open suggestion per memory
+    if not content:
         return None
-    if pending_count() >= config.get_int("pending_max"):
+    if capped and pending_count() >= config.get_int("pending_max"):
         return None
-    # don't queue the same thing twice
-    dup = db.one("SELECT id FROM memory_candidates WHERE status = 'pending' AND content = ?", (content,))
-    if dup or db.one("SELECT id FROM memories WHERE deleted = 0 AND content = ?", (content,)):
-        return None
+    category = clean_category(category) if action == "add" or category not in (None, "") else (target or {}).get("category", "other")
+    if action == "update" and content == target["content"] and category == target["category"] and (kind or target["kind"]) == target["kind"]:
+        return None                                       # changes nothing
+    if action == "add":
+        dup = db.one("SELECT id FROM memory_candidates WHERE status = 'pending' AND content = ?", (content,))
+        if dup or db.one("SELECT id FROM memories WHERE deleted = 0 AND content = ?", (content,)):
+            return None
+    kind = kind if kind in KINDS else ((target or {}).get("kind") or "recall")
     cur = db.execute(
         "INSERT INTO memory_candidates(action, target_id, content, kind, category, reason, created_at) "
         "VALUES(?,?,?,?,?,?,?)",
         (action, int(target_id) if target_id else None, content,
-         kind if kind in KINDS else "recall", category if category in CATEGORIES else "other",
-         reason or "", db.now_iso()))
+         kind, category, (reason or "")[:200], db.now_iso()))
     return db.one("SELECT * FROM memory_candidates WHERE id = ?", (cur.lastrowid,))
 
 
@@ -133,9 +184,17 @@ def resolve(cid: int, accept: bool, edits: dict | None = None) -> dict | None:
         content = (edits.get("content") or c["content"]).strip()
         kind = edits.get("kind") or c["kind"]
         category = edits.get("category") or c["category"]
-        if c["action"] == "update" and c["target_id"] and get(c["target_id"]):
+        target = get(c["target_id"]) if c["target_id"] else None
+        if c["action"] == "delete" or (c["action"] == "check" and edits.get("delete")):
+            if target:
+                delete(target["id"])
+        elif c["action"] == "check":                  # "still true" — possibly with the wording fixed
+            if target:
+                result = update(target["id"], content=content) if content != target["content"] else target
+                touch(target["id"])
+        elif c["action"] == "update" and target:
             result = update(c["target_id"], content=content, kind=kind, category=category)
-        else:
+        elif c["action"] in ("add", "update"):
             result = add(content, kind=kind, category=category, source="auto")
     db.execute("UPDATE memory_candidates SET status = ?, resolved_at = ? WHERE id = ?",
                ("accepted" if accept else "rejected", db.now_iso(), cid))

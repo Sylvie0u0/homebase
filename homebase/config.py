@@ -74,9 +74,19 @@ DEFAULTS: dict[str, str] = {
     "tts_similarity": "0.75",
     "stt_model": "",                # empty = the default Whisper model for this computer
     "call_silence": "1.2",          # seconds of quiet that mean "I'm done talking"
+    "screen_look": "1",             # it may screenshot the computer's screen when the user asks it to look (Mac only)
+    "call_out": "0",                # the assistant may call the user (instead of a check-in text) — off by default
+    "call_out_max": "1",            # at most this many calls from it a day
     # Tools → alarms & timers: the iOS Shortcuts that set them (names must match exactly)
     "alarm_shortcut": "Homebase Alarm",
     "timer_shortcut": "Homebase Timer",
+    # Tools → weather (Open-Meteo, free). Empty place = off.
+    "weather_place": "",
+    "weather_lat": "",
+    "weather_lon": "",
+    "weather_unit": "",             # c | f | "" = °F in English, °C in Chinese
+    "weather_alert": "1",           # a morning notification when rain/snow/very cold/very hot is coming (free)
+    "weather_daily": "0",           # every morning when quiet time ends: today's weather + what to wear (free, no model)
     # appearance
     "accent": "sage",               # theme colour: a preset name (web/app.js ACCENTS) or #rrggbb
 }

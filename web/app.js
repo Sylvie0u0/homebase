@@ -27,16 +27,19 @@ const isDayOnly = (iso) => iso.slice(11, 16) === "00:00";
 const evDay = (e) => (e.all_day ? e.start_at.slice(0, 10) : dayKey(e.start_at));
 
 // ---------------------------------------------------------------- tabs
-const loaders = { today: loadToday, memory: loadMemory, tools: loadTools, settings: loadSettings };
+const loaders = { today: loadToday, memory: loadMemory, review: loadReview, tools: loadToolsHub, settings: loadSettingsHub };
+const TAB_OF = { memory: "tools", review: "tools", sub: "settings" };   // sub-pages light up their parent tab
 let currentPage = "chat";
 function show(page) {
+  if (page !== "sub" && typeof closeSub === "function") closeSub();
   currentPage = page;
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === `page-${page}`));
-  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.page === (TAB_OF[page] || page)));
   loaders[page]?.();
   if (page === "chat") { $("#chat-badge").hidden = true; scrollDown(); }
 }
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.page)));
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-back]"); if (b) show(b.dataset.back); });
 
 async function refreshState() {
   STATE = await api("/api/state");
@@ -49,6 +52,8 @@ async function refreshState() {
   const n = STATE.pending_memories;
   $("#mem-badge").hidden = !n;
   $("#mem-badge").textContent = n;
+  $("#mem-badge2").hidden = !n;
+  $("#mem-badge2").textContent = n;
   renderThink();
 }
 
@@ -107,8 +112,17 @@ function formatBubble(el) {
 }
 
 const TOOL_ICON = { add_event: "📅", update_event: "📅", delete_event: "🗑️", add_todo: "☑️", complete_todo: "✅",
-  search_memory: "🔎", remember: "🧠", update_pantry: "🧊", add_to_shopping_list: "🛒" };
-function toolCard(name, result) {
+  search_memory: "🔎", remember: "🧠", update_pantry: "🧊", add_to_shopping_list: "🛒", look_at_screen: "👀", send_voice: "🎙" };
+function toolCard(name, result, id) {
+  if (name === "send_voice" && result?.ok) { box.appendChild(voiceCard(result.message, id)); return; }
+  if (name === "look_at_screen" && result?.ok && result.image) {
+    const el = document.createElement("div");
+    el.className = "tool screen-card";
+    el.innerHTML = `<span>${esc(result.message)}</span><img src="/uploads/${esc(result.image)}" alt="" loading="lazy">`;
+    $("img", el).addEventListener("click", () => window.open(`/uploads/${result.image}`, "_blank"));
+    box.appendChild(el);
+    return;
+  }
   if ((name === "set_alarm" || name === "start_timer") && result?.ok && result.alarm) {
     box.appendChild(alarmCard(ALARMS[result.alarm.id] || result.alarm));
     return;
@@ -139,19 +153,30 @@ function friendlyError(m) {
   return t("err_generic", { msg: s });
 }
 
-function noticeRow(text) {
+function noticeRow(text, summary) {
   const el = document.createElement("div");
   el.className = "notice";
   el.textContent = text;
+  if (summary) {                                  // a call's summary: tap the note to read it
+    el.classList.add("has-sum");
+    const s = document.createElement("div");
+    s.className = "notice-sum"; s.hidden = true;
+    s.innerHTML = `<b>${t("call_summary")}</b> ${esc(summary)}`;
+    el.appendChild(s);
+    el.addEventListener("click", () => { s.hidden = !s.hidden; el.classList.toggle("open", !s.hidden); });
+  }
   box.appendChild(el);
 }
 function renderMsg(m) {
   addDaySep(m.created_at);
-  if (m.role === "tool") toolCard(m.tool_name, m.tool_data?.result);
-  else if (m.role === "notice") noticeRow(m.content);
+  if (m.role === "tool") toolCard(m.tool_name, m.tool_data?.result, m.id);
+  else if (m.role === "notice") noticeRow(m.content, m.tool_data?.summary);
+  else if (m.voice) { box.appendChild(voiceCard(m.content, null, `/uploads/${m.voice}`)); if (m.content) bubble("user", m.content, "voice-text"); }
   else if (m.error) errorBubble(m.error.split(": ").slice(1).join(": "));
   else if (m.image) photoBubble(`/uploads/${m.image}`, m.content);
   else if (m.content) bubble(m.role, m.content, m.call_id ? "on-call" : "");
+  const last = box.lastElementChild;
+  if (last && !last.dataset.mid && !last.classList.contains("day-sep")) last.dataset.mid = m.id;
 }
 
 let lastMsgId = 0;
@@ -187,17 +212,21 @@ document.addEventListener("visibilitychange", pollNew);
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "refresh") pollNew(); });
 
 let sending = false;
-async function send(text, echo = true, image = null) {
+async function send(text, echo = true, image = null, voice = null) {
   if (sending || (!text.trim() && !image)) return;
   sending = true;
   $("#send").disabled = true;
   box.querySelector(".empty-chat")?.remove();
-  if (echo) { addDaySep(new Date().toISOString()); image ? photoBubble(image, text) : bubble("user", text); }
+  if (echo) {
+    addDaySep(new Date().toISOString());
+    if (voice) { box.appendChild(voiceCard(text, null, `/uploads/${voice}`)); bubble("user", text, "voice-text"); }
+    else if (image) photoBubble(image, text); else bubble("user", text);
+  }
   let current = bubble("assistant", "", "typing");
   scrollDown();
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, image }) });
+      body: JSON.stringify({ text, image, voice }) });
     if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -216,7 +245,7 @@ async function send(text, echo = true, image = null) {
         else if (ev.type === "tool") {
           if (!current.textContent) current.remove(); else formatBubble(current);
           current.classList.remove("typing");
-          toolCard(ev.name, ev.result);
+          toolCard(ev.name, ev.result, ev.id);
           current = bubble("assistant", "", "typing");
           scrollDown();
         }
@@ -242,7 +271,7 @@ async function send(text, echo = true, image = null) {
 }
 
 let pendingPhoto = null;
-function clearPhoto() { pendingPhoto = null; $("#photo-preview").hidden = true; $("#photo-input").value = ""; }
+function clearPhoto() { pendingPhoto = null; $("#photo-preview").hidden = true; $("#photo-input").value = ""; if (typeof syncMic === "function") syncMic(); }
 async function shrinkPhoto(file, maxSide = 1600) {
   const url = URL.createObjectURL(file);
   try {
@@ -287,6 +316,7 @@ $("#composer").addEventListener("submit", (e) => {
   input.style.height = "auto";
   clearPhoto();
   send(text, true, image);
+  if (typeof syncMic === "function") syncMic();
 });
 
 // ---------------------------------------------------------------- calendar (month grid, like a wall calendar)
@@ -578,30 +608,119 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.delEvent && confirm(t("confirm_delete_event"))) { await api(`/api/events/${b.dataset.delEvent}`, { method: "DELETE" }); loadToday(); }
 });
 
-// ---------------------------------------------------------------- memory
+// ---------------------------------------------------------------- memory (laid out like 新家: groups by category, search)
+const MEM = { items: [], stats: null, open: null };
+function catLabel(c) {                       // starter categories are translated; ones the model opened show as written
+  const k = "cat_" + c;
+  return (I18N[LANG] && I18N[LANG][k]) || I18N.en[k] || c;
+}
+const KIND_LABEL = () => ({ always: t("kind_always"), recall: t("kind_recall") });
 async function loadMemory() {
   const data = await api("/api/memory");
-  const p = data.pending;
-  $("#mem-sub").textContent = t("n_remembered", { n: data.memories.length });
-  $("#pending").innerHTML = p.length ? p.map(candCard).join("") : `<p class="muted small">${t("nothing_waiting")}</p>`;
-  const row = (m) => `<li data-mem="${m.id}">
-      <span class="mem-text">${esc(m.content)}</span>
-      <span class="tag">${t("cat_" + m.category)}</span>
-      <button class="icon-btn" data-mem-edit="${m.id}" aria-label="${t("edit")}">✎</button>
-      <button class="icon-btn" data-mem-del="${m.id}" aria-label="${t("forget")}">✕</button></li>`;
-  const always = data.memories.filter((m) => m.kind === "always");
-  const recall = data.memories.filter((m) => m.kind === "recall");
-  $("#mem-always").innerHTML = always.map(row).join("") || `<li class="empty">${t("nothing_yet")}</li>`;
-  $("#mem-recall").innerHTML = recall.map(row).join("") || `<li class="empty">${t("nothing_yet")}</li>`;
-  const s = data.stats;
-  $("#mem-stats").textContent = t("mem_stats", { a: s.accepted, b: s.accepted + s.rejected,
-    p: s.acceptance_rate != null ? ` (${Math.round(s.acceptance_rate * 100)}%)` : "", e: s.embedder });
+  MEM.items = data.memories;
+  const a = data.memories.filter((m) => m.kind === "always").length;
+  $("#mem-stats").textContent = t("mem_stats2", { n: data.memories.length, a, r: data.memories.length - a });
+  renderMemGroups();
   refreshState();
 }
+function renderMemGroups() {
+  const q = ($("#mem-q").value || "").trim().toLowerCase();
+  const words = q ? q.split(/\s+/) : [];
+  $("#mem-q-x").hidden = !q;
+  const label = KIND_LABEL();
+  let items = MEM.items;
+  if (words.length) items = items.filter((m) => words.every((w) =>
+    [m.content, catLabel(m.category), label[m.kind]].join(" ").toLowerCase().includes(w)));
+  $("#mem-q-n").hidden = !words.length;
+  $("#mem-q-n").textContent = items.length ? t("mem_found", { n: items.length }) : t("mem_none_found");
+  const groups = new Map();
+  for (const m of items) { if (!groups.has(m.category)) groups.set(m.category, []); groups.get(m.category).push(m); }
+  const open = new Set([...document.querySelectorAll(".mem-group[open]")].map((d) => d.dataset.cat));
+  $("#mem-groups").innerHTML = [...groups].map(([cat, list]) =>
+    `<details class="mem-group" data-cat="${esc(cat)}" ${open.has(cat) || words.length ? "open" : ""}>
+      <summary><span>${esc(catLabel(cat))}</span><span class="n">${list.length}</span></summary>
+      ${list.map((m) => MEM.open === m.id ? memEditor(m) : `<div class="mem-item ${m.kind}${words.length ? " hit" : ""}" data-mem="${m.id}">
+        <div class="txt">${words.length ? highlight(m.content, words) : esc(m.content)}</div>
+        <span class="tag">${esc(label[m.kind])}</span></div>`).join("")}
+    </details>`).join("") || (words.length ? "" : `<div class="card"><p class="muted small">${t("nothing_yet")}</p></div>`);
+}
+function memEditor(m) {
+  return `<div class="mem-item editing" data-mem="${m.id}">
+    <textarea rows="3">${esc(m.content)}</textarea>
+    <div class="mem-edit-row"><span class="seg" data-kind="${m.kind}">
+      <button type="button" class="${m.kind === "recall" ? "on" : ""}" data-k="recall">${t("when_relevant")}</button>
+      <button type="button" class="${m.kind === "always" ? "on" : ""}" data-k="always">${t("always")}</button></span>
+      <span class="grow"></span>
+      <button type="button" class="ghost small" data-mem-del="${m.id}">${t("forget")}</button>
+      <button type="button" class="primary mem-save" data-mem-save="${m.id}">${t("save")}</button></div></div>`;
+}
+let memQTimer = 0;
+$("#mem-q").addEventListener("input", () => { clearTimeout(memQTimer); memQTimer = setTimeout(renderMemGroups, 150); });
+$("#mem-q-x").addEventListener("click", () => { $("#mem-q").value = ""; renderMemGroups(); });
+$("#mem-groups").addEventListener("click", async (e) => {
+  const seg = e.target.closest(".seg button[data-k]");
+  if (seg) { const p = seg.parentElement; p.dataset.kind = seg.dataset.k; p.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === seg)); return; }
+  const save = e.target.closest("[data-mem-save]");
+  if (save) {
+    const box = save.closest(".mem-item");
+    await api(`/api/memory/${save.dataset.memSave}`, { method: "PUT",
+      body: { content: $("textarea", box).value.trim(), kind: $(".seg", box).dataset.kind } });
+    MEM.open = null; loadMemory(); return;
+  }
+  const del = e.target.closest("[data-mem-del]");
+  if (del) {
+    if (!confirm(t("forget_confirm"))) return;
+    await api(`/api/memory/${del.dataset.memDel}`, { method: "DELETE" });
+    MEM.open = null; loadMemory(); return;
+  }
+  const item = e.target.closest(".mem-item:not(.editing)");
+  if (item) { MEM.open = Number(item.dataset.mem); renderMemGroups(); $(".mem-item.editing textarea")?.focus(); }
+});
+$("#mem-add-btn").addEventListener("click", () => {
+  $("#mem-form").hidden = !$("#mem-form").hidden;
+  if (!$("#mem-form").hidden) $("#mem-content").focus();
+});
+$("#mem-kind").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-k]"); if (!b) return;
+  $("#mem-kind").dataset.kind = b.dataset.k;
+  $("#mem-kind").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+});
+$("#mem-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const content = $("#mem-content").value.trim();
+  if (!content) return;
+  await api("/api/memory", { method: "POST", body: { content, kind: $("#mem-kind").dataset.kind } });
+  $("#mem-content").value = ""; $("#mem-form").hidden = true;
+  loadMemory();
+});
 
+// ---- memory review: what the assistant noticed, waiting for a yes
+async function loadReview() {
+  const data = await api("/api/memory");
+  const p = data.pending;
+  $("#pending").innerHTML = p.length ? p.map(candCard).join("") : `<div class="card"><p class="muted small">${t("nothing_waiting")}</p></div>`;
+  $("#rv-all").hidden = p.length < 2;
+  refreshState();
+}
 function candCard(c) {
-  const target = c.target ? `<div class="meta">${t("updates", { x: esc(c.target.content) })}</div>` : "";
-  return `<div class="cand" data-cand="${c.id}">
+  const tg = c.target;
+  const why = c.reason ? `<div class="meta">${esc(c.reason)}</div>` : "";
+  if (c.action === "delete" && tg) return `<div class="cand card" data-cand="${c.id}">
+    <div class="cand-kind">${t("rv_delete_q")}</div><div class="cand-old">${esc(tg.content)}</div>${why}
+    <div class="actions buttons"><button class="drop" data-reject="${c.id}">${t("rv_keep_it")}</button>
+      <button class="keep" data-accept="${c.id}">${t("rv_delete")}</button></div></div>`;
+  if (c.action === "check" && tg) return `<div class="cand card" data-cand="${c.id}" data-check="1">
+    <div class="cand-q">${esc(c.reason || t("rv_still_q"))}</div>
+    <textarea rows="${tg.content.length > 44 ? 2 : 1}">${esc(tg.content)}</textarea>
+    <div class="actions buttons"><button class="drop" data-accept="${c.id}" data-del="1">${t("rv_not_anymore")}</button>
+      <button class="keep" data-accept="${c.id}">${t("rv_still")}</button></div></div>`;
+  if (c.action === "update" && tg && tg.category !== c.category && tg.content === c.content) return `<div class="cand card" data-cand="${c.id}">
+    <div class="cand-kind">${t("rv_move", { a: esc(catLabel(tg.category)), b: esc(catLabel(c.category)) })}</div>
+    <div class="cand-old">${esc(tg.content)}</div>${why}
+    <div class="actions buttons"><button class="drop" data-reject="${c.id}">${t("skip")}</button>
+      <button class="keep" data-accept="${c.id}" data-plain="1">${t("rv_move_ok")}</button></div></div>`;
+  const target = tg ? `<div class="meta">${t("updates", { x: esc(tg.content) })}</div>` : "";
+  return `<div class="cand card" data-cand="${c.id}">
     ${target}<textarea rows="${c.content.length > 44 ? 2 : 1}">${esc(c.content)}</textarea>
     <div class="meta">${esc(c.reason || "")}</div>
     <div class="actions">
@@ -614,8 +733,7 @@ function candCard(c) {
       <button class="keep" data-accept="${c.id}">${t("keep")}</button>
     </div></div>`;
 }
-
-$("#page-memory").addEventListener("click", async (e) => {
+$("#page-review").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.k) {
@@ -627,38 +745,27 @@ $("#page-memory").addEventListener("click", async (e) => {
   const card = b.closest(".cand");
   if (b.dataset.accept || b.dataset.reject) {
     const accept = !!b.dataset.accept;
-    const edits = accept ? { content: $("textarea", card).value, kind: $(".seg", card).dataset.kind } : null;
+    let edits = null;
+    if (accept && b.dataset.del) edits = { delete: true };
+    else if (accept && card.dataset.check) edits = { content: $("textarea", card).value };
+    else if (accept && !b.dataset.plain && $("textarea", card)) edits = { content: $("textarea", card).value, kind: $(".seg", card)?.dataset.kind };
     await api(`/api/memory/candidates/${card.dataset.cand}`, { method: "POST", body: { accept, edits } });
-    loadMemory();
+    loadReview();
+    return;
   }
-  if (b.dataset.memDel && confirm(t("forget_confirm"))) { await api(`/api/memory/${b.dataset.memDel}`, { method: "DELETE" }); loadMemory(); }
-  if (b.dataset.memEdit) {
-    const span = $(".mem-text", b.closest("li"));
-    if (span.isContentEditable) {
-      await api(`/api/memory/${b.dataset.memEdit}`, { method: "PUT", body: { content: span.textContent } });
-      loadMemory();
-    } else {
-      span.contentEditable = "true"; span.focus(); b.textContent = "✓";
-    }
-  }
-  if (b.id === "summarize-btn") {
-    b.disabled = true; b.textContent = t("organizing");
+  if (b.id === "rv-sort" || b.id === "rv-stale" || b.id === "rv-all") {
+    const msg = $("#rv-msg");
+    const label = b.textContent;
+    b.disabled = true; b.textContent = t("rv_working");
     try {
-      const r = await api("/api/memory/summarize", { method: "POST" });
-      b.textContent = r.ran ? t("n_new", { n: r.proposed }) : (r.reason === "review queue is full" ? t("queue_full") : t("nothing_new"));
-    } catch (err) { b.textContent = t("failed"); }
-    setTimeout(() => { b.disabled = false; b.textContent = t("organize_now"); }, 2000);
-    loadMemory();
+      const url = { "rv-sort": "/api/memory/sort", "rv-stale": "/api/memory/stale", "rv-all": "/api/memory/accept-all" }[b.id];
+      const r = await api(url, { method: "POST" });
+      msg.textContent = b.id === "rv-all" ? t("rv_all_done", { n: r.accepted }) : r.proposed ? t("rv_found", { n: r.proposed }) : t(b.id === "rv-sort" ? "rv_sorted_ok" : "rv_fresh_ok");
+    } catch (err) { msg.textContent = err.message; }
+    msg.hidden = false;
+    b.disabled = false; b.textContent = label;
+    loadReview();
   }
-});
-
-$("#mem-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const content = $("#mem-content").value.trim();
-  if (!content) return;
-  await api("/api/memory", { method: "POST", body: { content, kind: $("#mem-kind").value } });
-  $("#mem-content").value = "";
-  loadMemory();
 });
 
 // ---------------------------------------------------------------- settings
@@ -739,6 +846,8 @@ function fillPro(s) {
   document.querySelector('[name="reminders"]').checked = s.reminders === "1";
   const f = $("#pro-form");
   f.elements.proactive.checked = s.proactive === "1";
+  f.elements.call_out.checked = s.call_out === "1";
+  $("#callout-label").textContent = t("callout_label", { name: STATE.assistant_name });
   for (const k of ["proactive_max", "quiet_start", "quiet_end"]) f.elements[k].value = s[k];
   const model = (STATE.model_presets || []).find((m) => m.id === s.chat_model);
   $("#pro-label").textContent = t("pro_label", { name: STATE.assistant_name });
@@ -820,6 +929,8 @@ async function loadSettings() {
   fillPro(s);
   renderVoice(s).catch(() => {});
   renderNotif().catch((err) => ($("#notif-status").textContent = err.message));
+  if ($("#model-form").elements.reasoning) $("#model-form").elements.reasoning.value = s.reasoning || "off";
+  $('[name="screen_look"]').checked = s.screen_look === "1";
   for (const form of [$("#settings-form"), $("#model-form")]) {
     for (const [k, v] of Object.entries(s)) if (form.elements[k] && form.elements[k].tagName === "INPUT") form.elements[k].value = v;
   }
@@ -931,8 +1042,8 @@ async function readSSE(res, onEvent) {
   }
 }
 
-$("#call-btn").addEventListener("click", startCall);
-async function startCall() {
+$("#call-btn").addEventListener("click", () => startCall());
+async function startCall(answerId = null) {
   if (C) return;
   // Unlock audio on iPhone: it only plays sound that starts from a tap, so prime both outputs now.
   const player = new Audio();
@@ -960,7 +1071,7 @@ async function startCall() {
     $("#call-timer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }, 1000);
   try {
-    const r = await api("/api/call/start", { method: "POST" });
+    const r = await api(answerId ? `/api/call/${answerId}/answer` : "/api/call/start", { method: "POST" });
     C.id = r.id;
     if (mode === "whisper") await startMic();
     if (mode === "browser") setupRecognition();
@@ -1035,6 +1146,8 @@ async function sendTurn(body, isAudio) {
   C.busy = true;
   callState("thinking");
   try {
+    const frame = C.cam ? grabFrame() : null;           // camera on → Homi sees this moment with the words
+    if (frame) await api(`/api/call/${C.id}/frame`, { method: "POST", body: { image: frame } });
     const res = await fetch(`/api/call/${C.id}/${isAudio ? "hear" : "say"}`, isAudio
       ? { method: "POST", headers: { "Content-Type": "audio/wav" }, body }
       : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: body }) });
@@ -1042,10 +1155,10 @@ async function sendTurn(body, isAudio) {
     if ((res.headers.get("content-type") || "").includes("application/json")) {   // only silence / noise
       C.busy = false; listen(); return;
     }
-    if (!isAudio) callLine("me", body);
+    if (!isAudio) callLine("me", (frame ? "📷 " : "") + body);
     await readSSE(res, (ev) => {
       if (!C || C.ended) return;
-      if (ev.type === "heard" && isAudio) callLine("me", ev.text);
+      if (ev.type === "heard" && isAudio) callLine("me", (ev.image ? "📷 " : "") + ev.text);
       else if (ev.type === "say") enqueue(ev);
       else if (ev.type === "tool") callLine("tool", `${TOOL_ICON[ev.name] || "🔧"} ${ev.result?.message || ev.name}`);
       else if (ev.type === "error") callLine("err", ev.message);
@@ -1150,6 +1263,53 @@ $("#call-type").addEventListener("submit", (e) => {
   sendTurn(text, false);
 });
 $("#call-hang").addEventListener("click", endCall);
+$("#call-log").addEventListener("click", () => { if (C?.speaking) $("#call-hush").click(); });
+
+// ---- camera ("look at this"): a live preview here; one still frame goes with each thing you say
+async function camStart() {
+  camStop();
+  try {
+    C.camStream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: C.facing || "environment", width: { ideal: 1280 }, height: { ideal: 960 } } });
+  } catch (err) {
+    callLine("err", t("cam_fail", { e: err.message || err.name }));
+    return false;
+  }
+  $("#call-video").srcObject = C.camStream;
+  $("#call-video").play().catch(() => {});
+  return true;
+}
+function camStop() {
+  C?.camStream?.getTracks().forEach((tr) => tr.stop());
+  if (C) C.camStream = null;
+  $("#call-video").srcObject = null;
+}
+function camShow(on) {
+  C.cam = on;
+  $("#call-cam-view").hidden = !on;
+  callEl.classList.toggle("cam", on);
+  $("#call-cam").classList.toggle("on", on);
+}
+function grabFrame(maxSide = 1024) {
+  const v = $("#call-video");
+  if (!v.videoWidth) return null;
+  const k = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.75);
+}
+$("#call-cam").addEventListener("click", async () => {
+  if (!C) return;
+  if (C.cam) { camStop(); camShow(false); return; }
+  if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) { callLine("err", t("cam_fail", { e: "HTTPS" })); return; }
+  if (await camStart()) camShow(true);
+});
+$("#call-flip").addEventListener("click", () => {
+  if (!C?.cam) return;
+  C.facing = C.facing === "user" ? "environment" : "user";
+  camStart();
+});
 async function endCall() {
   if (!C) return;
   const c = C;
@@ -1159,6 +1319,8 @@ async function endCall() {
   try { c.rec?.abort(); } catch { /* */ }
   c.stream?.getTracks().forEach((tr) => tr.stop());
   c.audio?.ctx.close();
+  camStop();
+  camShow(false);
   C = null;
   callEl.hidden = true;
   document.body.classList.remove("in-call");
@@ -1350,14 +1512,19 @@ function renderFridge() {
   $("#st-fridge").textContent = t("st_fridge", { n: have.length, b: openBuy.length });
   // what's in the fridge, by group
   const groups = f.cats.map((c) => [c, have.filter((i) => i.cat === c)]).filter(([, l]) => l.length);
-  $("#fridge-have").innerHTML = groups.length ? groups.map(([c, l]) => `<div class="fr-group"><div class="fr-cat">${esc(t("cat_" + c))}</div>` +
+  const groupHtml = ([c, l]) => `<div class="fr-group"><div class="fr-cat">${esc(t("cat_" + c))}</div>` +
     l.map((i) => `<div class="fr-row" data-id="${i.id}" data-name="${esc(i.name)}">
       <button type="button" class="fr-name" data-act="cat">${esc(i.name)}</button>
       <span class="fr-qty"><button type="button" data-act="minus" aria-label="−1">−</button>
         <input type="number" min="0" step="any" inputmode="decimal" value="${fmtQty(i.qty)}" aria-label="${esc(i.name)}">
         <button type="button" data-act="plus" aria-label="+1">+</button></span>
-      <span class="fr-unit">${esc(i.unit)}</span></div>`).join("") + "</div>").join("")
-    : `<p class="muted small">${t("fridge_empty")}</p>`;
+      <span class="fr-unit">${esc(i.unit)}</span></div>`).join("") + "</div>";
+  // two shelves side by side, balanced by how many rows each holds
+  const cols = [[], []], h = [0, 0];
+  for (const g of groups) { const k = h[0] <= h[1] ? 0 : 1; cols[k].push(groupHtml(g)); h[k] += g[1].length + 1; }
+  $("#fridge-count").textContent = have.length ? ` · ${have.length}` : "";
+  $("#fridge-have").innerHTML = groups.length ? cols.filter((c) => c.length).map((c) => `<div class="frz-col">${c.join("")}</div>`).join("")
+    : `<p class="frz-empty">${t("fridge_empty")}</p>`;
   // ran out
   $("#fridge-out-box").hidden = !out.length;
   $("#fridge-out-title").textContent = t("fridge_out", { n: out.length });
@@ -1366,16 +1533,27 @@ function renderFridge() {
       <button type="button" class="ghost small" data-act="buy">${t("need_buy")}</button>
       <button type="button" class="ghost small" data-act="plus">+1</button>
       <button type="button" class="ghost small" data-act="del" aria-label="×">×</button></div>`).join("");
-  // quick add: the usual things that aren't in the fridge right now
-  const haveNames = new Set(have.map((i) => i.name.toLowerCase()));
-  $("#fridge-quick").innerHTML = f.presets.filter((p) => !haveNames.has(p.name.toLowerCase()))
-    .map((p) => `<button type="button" class="chip" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("");
+  // quick add: the user's own buttons (+ things bought on 3 different days); tap = +1
+  $("#fridge-quick").classList.toggle("editing", quickEditing);
+  $("#fridge-quick").innerHTML = f.quick.length ? f.quick.map((q) =>
+    `<span class="chip-wrap"><button type="button" class="chip${q.source === "auto" ? " auto" : ""}" data-name="${esc(q.name)}"
+      data-unit="${esc(q.unit)}"${q.source === "auto" ? ` title="${esc(t("quick_auto_title", { n: f.auto_quick_days }))}"` : ""}>${esc(q.name)}</button>` +
+    (quickEditing ? `<button type="button" class="chip-x" data-del="${q.id}" aria-label="×">×</button>` : "") + "</span>").join("")
+    : `<p class="muted small">${t("quick_empty", { n: f.auto_quick_days })}</p>`;
+  $("#quick-add").hidden = !quickEditing;
+  $("#quick-edit").textContent = t(quickEditing ? "quick_done" : "quick_edit");
   // shopping list
-  $("#shop-list").innerHTML = f.shopping.length ? f.shopping.map((s) => `<li class="${s.done ? "done" : ""}" data-id="${s.id}">
+  // the note shows at most SHOP_SHOW lines (still to buy first); the rest fold into "N more"
+  const shopAll = [...f.shopping.filter((x) => !x.done), ...f.shopping.filter((x) => x.done)];
+  const hidden = shopExpanded ? 0 : Math.max(0, shopAll.length - SHOP_SHOW);
+  const shown = hidden ? shopAll.slice(0, SHOP_SHOW) : shopAll;
+  $("#shop-list").innerHTML = (shopAll.length ? shown.map((s) => `<li class="${s.done ? "done" : ""}" data-id="${s.id}">
       <button type="button" class="check${s.done ? " done" : ""}" data-act="${s.done ? "undo" : "done"}" aria-label="✓"></button>
       <span>${esc(s.name)}${s.qty ? ` <span class="muted">${fmtQty(s.qty)}${s.unit ? " " + esc(s.unit) : ""}</span>` : ""}</span>
       <button type="button" class="x" data-act="delete" aria-label="×">×</button></li>`).join("")
-    : `<li class="muted small">${t("shop_empty")}</li>`;
+    : `<li class="muted small">${t("shop_empty")}</li>`) +
+    (hidden ? `<li class="shop-more"><button type="button" data-act="more">${t("shop_more", { n: hidden })}</button></li>`
+      : shopExpanded && shopAll.length > SHOP_SHOW ? `<li class="shop-more"><button type="button" data-act="less">${t("shop_less")}</button></li>` : "");
   $("#shop-todo").disabled = !openBuy.length;
 }
 $("#fridge-have").addEventListener("click", (e) => {
@@ -1406,9 +1584,30 @@ $("#fridge-out").addEventListener("click", (e) => {
   if (b.dataset.act === "buy") fridgeCall("/api/fridge/shop", { name: row.dataset.name });
   if (b.dataset.act === "del") api(`/api/fridge/${row.dataset.id}`, { method: "DELETE" }).then((f) => { FRIDGE = f; renderFridge(); });
 });
+let quickEditing = false;
+const SHOP_SHOW = 6;
+let shopExpanded = false;
+$("#shop-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act='more'], [data-act='less']");
+  if (!b) return;
+  e.stopImmediatePropagation();
+  shopExpanded = b.dataset.act === "more";
+  renderFridge();
+}, true);
+$("#quick-edit").addEventListener("click", () => { quickEditing = !quickEditing; renderFridge(); });
 $("#fridge-quick").addEventListener("click", (e) => {
+  const x = e.target.closest("[data-del]");
+  if (x) { api(`/api/fridge/quick/${x.dataset.del}`, { method: "DELETE" }).then((f) => { FRIDGE = f; renderFridge(); }); return; }
   const b = e.target.closest("[data-name]");
-  if (b) fridgeCall("/api/fridge", { name: b.dataset.name, delta: 1 });
+  if (b && !quickEditing) {
+    const known = FRIDGE.items.some((i) => i.name.toLowerCase() === b.dataset.name.toLowerCase());
+    fridgeCall("/api/fridge", { name: b.dataset.name, delta: 1, unit: known ? undefined : b.dataset.unit || undefined });
+  }
+});
+$("#quick-add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  fridgeCall("/api/fridge/quick", { name: f.name.value, unit: f.unit.value }).then(() => { f.name.value = ""; f.unit.value = ""; });
 });
 $("#fridge-add").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1433,8 +1632,180 @@ $("#shop-todo").addEventListener("click", async () => {
   } catch (err) { $("#shop-msg").textContent = err.message; }
 });
 
+// ---------------------------------------------------------------- Tools → weather
+const WX_EMOJI = [[[0], "☀️"], [[1], "🌤"], [[2], "⛅"], [[3], "☁️"], [[45, 48], "🌫"], [[51, 53, 80], "🌦"],
+  [[55, 56, 57, 61, 63, 65, 66, 67, 81], "🌧"], [[71, 73, 77, 85], "🌨"], [[75, 86], "❄️"], [[82, 95, 96, 99], "⛈"]];
+function wxEmoji(code) { return (WX_EMOJI.find(([cs]) => cs.includes(code)) || [0, "🌡"])[1]; }
+function wxWords(code) { return (I18N[LANG]?.wx_codes || I18N.en.wx_codes)[code] || ""; }
+function wxHour(iso) {
+  const d = new Date(iso);                        // local wall time of the place ("2026-12-24T15:00")
+  return d.toLocaleTimeString(t("locale"), { hour: "numeric", minute: "2-digit" });
+}
+let WX = null;
+function renderWeather(w) {
+  WX = w;
+  const s = w.summary, card = $("#wx-card");
+  $("#wx-opts").hidden = $("#wx-daily-row").hidden = !w.place;
+  $("#wx-alert-row").hidden = !w.place || w.daily;          // the daily brief already carries the warnings
+  $("#wx-daily").checked = w.daily;
+  $("#wx-daily-hint").textContent = t("wx_daily_hint", { time: w.wake || "08:00" });
+  $("#wx-push-warn").hidden = !(w.place && (w.daily || w.alert) && !w.push);
+  $("#wx-push-warn").textContent = t("wx_push_warn");
+  $("#wx-unit").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === w.unit));
+  $("#wx-alert").checked = w.alert;
+  if (!w.place) { card.innerHTML = `<p class="muted small">${t("wx_pick")}</p>`; $("#st-weather").textContent = t("wx_none"); $("#wx-ico").textContent = "🌤"; return; }
+  if (!s || !s.now) {
+    card.innerHTML = `<p class="muted small">${esc(w.place.name)} · ${w.error ? esc(t("wx_err", { e: w.error })) : t("wx_loading")}</p>`;
+    $("#st-weather").textContent = "";
+    return;
+  }
+  const n = s.now, deg = "°";
+  const day = (label, d) => d ? `<div><span class="muted">${label}</span> ${wxEmoji(d.code)} ${d.lo}–${d.hi}${deg} · 💧${d.rain}%</div>` : "";
+  card.innerHTML = `<div class="wx-now"><span class="wx-big">${wxEmoji(n.code)} ${n.temp}${deg}${s.unit.toUpperCase()}</span>
+    <div><b>${esc(wxWords(n.code))}</b><span class="muted small">${esc(s.place)}</span>
+    <span class="muted small">${t("wx_now", { feels: n.feels, wind: n.wind, wu: s.unit === "f" ? "mph" : "km/h" })}</span></div></div>
+    ${s.wet ? `<div class="wx-wet">${wxEmoji(s.wet.kind === "snow" ? 73 : s.wet.kind === "storm" ? 95 : 63)} ${t("wx_wet", { kind: t(`wx_${s.wet.kind}`), time: wxHour(s.wet.time), p: s.wet.prob })}</div>` : ""}
+    <div class="wx-days">${day(t("wx_today"), s.today)}${day(t("wx_tomorrow"), s.tomorrow)}</div>`;
+  $("#st-weather").textContent = `${n.temp}°`;
+  $("#wx-ico").textContent = wxEmoji(n.code);
+}
+async function weatherCall(body) {
+  try { renderWeather(await api("/api/weather", body ? { method: "POST", body } : {})); }
+  catch (err) { $("#wx-card").innerHTML = `<p class="muted small">${esc(err.message)}</p>`; }
+}
+$("#wx-search").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const box = $("#wx-results");
+  box.innerHTML = `<span class="muted small">…</span>`;
+  try {
+    const r = await api("/api/weather/search", { method: "POST", body: { q: e.target.elements.q.value } });
+    box.innerHTML = r.results.length ? "" : `<span class="muted small">${t("wx_noresults")}</span>`;
+    r.results.forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = p.name;
+      b.onclick = () => { box.innerHTML = ""; e.target.reset(); $("#wx-card").innerHTML = `<p class="muted small">${t("wx_loading")}</p>`; weatherCall(p); };
+      box.appendChild(b);
+    });
+  } catch (err) { box.innerHTML = `<span class="muted small">${esc(err.message)}</span>`; }
+});
+$("#wx-unit").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b && WX && b.dataset.v !== WX.unit) weatherCall({ unit: b.dataset.v }); });
+$("#wx-clear").addEventListener("click", () => weatherCall({ clear: true }));
+$("#wx-alert").addEventListener("change", (e) => weatherCall({ alert: e.target.checked }));
+$("#wx-daily").addEventListener("change", (e) => weatherCall({ daily: e.target.checked }));
+
+// ---------------------------------------------------------------- Tools and Settings: cards, each opens its own page
+async function loadToolsHub() {
+  weatherCall();
+  fridgeCall("/api/fridge");
+  renderAlarms().catch(() => {});
+  try {
+    const m = await api("/api/memory");
+    $("#hs-memory").textContent = t("n_remembered", { n: m.memories.length });
+  } catch { /* */ }
+  setTimeout(syncHubStates, 600);
+}
+async function loadSettingsHub() {
+  await loadSettings();
+  syncHubStates();
+}
+function syncHubStates() {
+  const copy = { "hs-weather": "st-weather", "hs-fridge": "st-fridge", "hs-notify": "st-remind", "hs-model": "st-model", "hs-you": "st-me" };
+  for (const [to, from] of Object.entries(copy)) if ($("#" + to) && $("#" + from)) $("#" + to).textContent = $("#" + from).textContent;
+  if (SUM.cost7 != null) $("#um-cost").textContent = SUM.cost7 === 0 ? "$0" : `$${SUM.cost7 < 0.1 ? SUM.cost7.toFixed(3) : SUM.cost7.toFixed(2)}`;
+}
+document.addEventListener("click", (e) => {
+  const c = e.target.closest(".hub-card[data-sec]");
+  if (!c) return;
+  const from = c.closest(".page").id.replace("page-", "");
+  if (c.dataset.sec === "memory" || c.dataset.sec === "review") { show(c.dataset.sec); return; }
+  openSub($("#" + c.dataset.sec), from, c);
+});
+
+// A tool or setting opens as its own page: its contents move into #page-sub and back again, so every
+// form and button keeps working exactly as before.
+let SUB = null;                                   // { det, nodes, from }
+function openSub(det, from, card) {
+  closeSub();
+  const nodes = [...det.children].filter((n) => n.tagName !== "SUMMARY");
+  nodes.forEach((n) => $("#sub-body").appendChild(n));
+  $("#sub-title").textContent = $("b", card).textContent;
+  $("#sub-ico").textContent = $(".hub-ico", card).textContent;
+  $("#sub-back").dataset.to = from;
+  SUB = { det, nodes, from };
+  TAB_OF.sub = from;
+  $("#sub-body").scrollTop = 0;
+  show("sub");
+}
+function closeSub() {
+  if (!SUB) return;
+  SUB.nodes.forEach((n) => SUB.det.appendChild(n));
+  SUB = null;
+}
+$("#sub-back").addEventListener("click", () => { const to = $("#sub-back").dataset.to || "settings"; closeSub(); show(to); });
+$("#cal-title").addEventListener("click", () => $("#cal-today").click());
+
+// ---------------------------------------------------------------- search the chat
+const searchView = $("#search-view");
+let searchTimer = null;
+$("#search-btn").addEventListener("click", () => {
+  searchView.hidden = false;
+  $("#search-results").innerHTML = `<p class="muted small search-empty">${t("search_hint")}</p>`;
+  $("#search-q").value = "";
+  $("#search-q").focus();
+});
+$("#search-cancel").addEventListener("click", () => { searchView.hidden = true; });
+$("#search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+$("#search-q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+function highlight(text, words) {
+  // a window of text around the first hit, with every word marked
+  const low = text.toLowerCase();
+  const first = Math.min(...words.map((w) => { const i = low.indexOf(w.toLowerCase()); return i < 0 ? 1e9 : i; }));
+  const start = first > 30 && first < 1e9 ? first - 24 : 0;
+  let snip = (start ? "…" : "") + text.slice(start, start + 120) + (text.length > start + 120 ? "…" : "");
+  snip = esc(snip);
+  for (const w of words) {
+    const re = new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    snip = snip.replace(re, (m) => `<mark>${m}</mark>`);
+  }
+  return snip;
+}
+async function runSearch() {
+  const q = $("#search-q").value.trim();
+  const box = $("#search-results");
+  if (!q) { box.innerHTML = `<p class="muted small search-empty">${t("search_hint")}</p>`; return; }
+  const r = await api(`/api/messages/search?q=${encodeURIComponent(q)}`);
+  if (q !== $("#search-q").value.trim()) return;                       // a newer search is on its way
+  box.innerHTML = r.results.length ? `<p class="muted small search-count">${t("search_n", { n: r.results.length })}</p>` +
+    r.results.map((m) => `<button type="button" class="hit" data-hit="${m.id}">
+      <span class="hit-who">${m.role === "user" ? t("you") : m.role === "notice" ? "🔔" : esc(STATE.assistant_name)}${m.call_id ? " · 📞" : ""}</span>
+      <span class="hit-date">${esc(hitDate(m.created_at))}</span>
+      <span class="hit-text">${highlight(m.content || "", r.words)}</span></button>`).join("")
+    : `<p class="muted small search-empty">${t("search_none")}</p>`;
+}
+function hitDate(iso) {
+  const d = new Date(iso), now = new Date();
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString(LOC(), { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" });
+}
+$("#search-results").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-hit]");
+  if (!b) return;
+  searchView.hidden = true;
+  await jumpTo(Number(b.dataset.hit));
+});
+async function jumpTo(id) {
+  const { messages } = await api(`/api/messages?around=${id}&limit=40`);
+  box.innerHTML = ""; lastDay = null;
+  messages.forEach(renderMsg);
+  const el = [...box.children].find((x) => Number(x.dataset.mid) === id);
+  $("#back-latest").hidden = false;
+  if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2200); }
+}
+$("#back-latest").addEventListener("click", async () => { $("#back-latest").hidden = true; await loadMessages(); });
+
 async function loadTools() {
   const s = await api("/api/settings");
+  weatherCall();
   renderCalCard(s);
   fillPro(s);
   paintSummaries(s);
@@ -1442,6 +1813,148 @@ async function loadTools() {
   fridgeCall("/api/fridge");
   renderAlarms().catch(() => {});
 }
+
+// ---------------------------------------------------------------- voice messages
+// Both ways: the user records one (Whisper on the computer turns it into text), the assistant sends one with
+// its send_voice tool (ElevenLabs audio if set up, otherwise the phone reads it aloud).
+const VOICE = { audio: new Audio(), playing: null };
+function voiceSecs(text) {
+  const zh = /[\u4e00-\u9fff]/.test(text || "");
+  return Math.max(1, Math.round(zh ? (text || "").length * 0.24 : (text || "").split(/\s+/).length * 0.42));
+}
+function voiceCard(text, mid, url = null) {
+  const mine = !!url;
+  const el = document.createElement("div");
+  el.className = `voice-msg ${mine ? "me" : "them"}`;
+  const secs = voiceSecs(text);
+  const bars = Array.from({ length: Math.min(28, 8 + secs * 2) }, (_, i) => `<i style="height:${30 + ((i * 37) % 60)}%"></i>`).join("");
+  el.innerHTML = `<button type="button" class="vplay" aria-label="▶">▶</button><span class="vwave">${bars}</span>` +
+    `<span class="vdur">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}</span>` +
+    (mine ? "" : `<button type="button" class="vtext">${t("voice_transcript")}</button><div class="vtrans" hidden>${esc(text)}</div>`);
+  $(".vplay", el).addEventListener("click", () => playVoice(el, text, mid, url));
+  $(".vtext", el)?.addEventListener("click", () => {
+    const tr = $(".vtrans", el); tr.hidden = !tr.hidden;
+    $(".vtext", el).textContent = t(tr.hidden ? "voice_transcript" : "voice_hide");
+  });
+  return el;
+}
+function stopVoice() {
+  VOICE.audio.pause();
+  window.speechSynthesis?.cancel();
+  if (VOICE.playing) { VOICE.playing.classList.remove("playing"); $(".vplay", VOICE.playing).textContent = "▶"; }
+  VOICE.playing = null;
+}
+async function playVoice(el, text, mid, url) {
+  const again = VOICE.playing === el;
+  stopVoice();
+  if (again) return;
+  VOICE.playing = el;
+  el.classList.add("playing");
+  $(".vplay", el).textContent = "❚❚";
+  const done = () => { if (VOICE.playing === el) stopVoice(); };
+  let src = url;
+  if (!src && mid) {
+    const res = await fetch(`/api/voice/${mid}`).catch(() => null);
+    if (res && res.ok && (res.headers.get("content-type") || "").startsWith("audio/")) src = URL.createObjectURL(await res.blob());
+  }
+  if (VOICE.playing !== el) return;
+  if (src) {
+    VOICE.audio.src = src;
+    VOICE.audio.onended = done;
+    VOICE.audio.play().catch(done);
+  } else if (window.speechSynthesis) {                     // no ElevenLabs: the phone's own voice
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = /[\u4e00-\u9fff]/.test(text) ? "zh-CN" : "en-US";
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+  } else done();
+}
+
+// recording: the send button turns into a mic while the box is empty
+const REC = { on: false };
+let STT_READY = false;
+api("/api/call").then((st) => { STT_READY = !!st.stt; syncMic(); }).catch(() => {});
+function syncMic() {
+  const empty = !$("#input").value.trim() && !pendingPhoto;
+  const can = STT_READY && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
+  $("#mic").hidden = !(can && empty);
+  $("#send").hidden = can && empty;
+}
+$("#input").addEventListener("input", syncMic);
+$("#photo-input").addEventListener("change", () => setTimeout(syncMic, 300));
+$("#mic").addEventListener("click", startRec);
+async function startRec() {
+  if (REC.on) return;
+  try {
+    REC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (err) { alert(t("voice_failed", { e: err.message || err.name })); return; }
+  stopVoice();
+  REC.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = REC.ctx.createMediaStreamSource(REC.stream);
+  const proc = REC.ctx.createScriptProcessor(4096, 1, 1);
+  REC.chunks = [];
+  proc.onaudioprocess = (e) => { if (REC.on) REC.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  src.connect(proc); proc.connect(REC.ctx.destination);
+  REC.on = true; REC.t0 = Date.now();
+  $("#composer").hidden = true; $("#rec-bar").hidden = false;
+  REC.timer = setInterval(() => {
+    const s = Math.floor((Date.now() - REC.t0) / 1000);
+    $("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (s >= 110) stopRec(true);                              // the server takes about two minutes at most
+  }, 250);
+}
+async function stopRec(sendIt) {
+  if (!REC.on) return;
+  REC.on = false;
+  clearInterval(REC.timer);
+  REC.stream.getTracks().forEach((tr) => tr.stop());
+  const rate = REC.ctx.sampleRate;
+  REC.ctx.close();
+  $("#rec-bar").hidden = true; $("#composer").hidden = false; $("#rec-time").textContent = "0:00";
+  if (!sendIt || !REC.chunks.length) return;
+  const wav = toWav(REC.chunks, rate);
+  try {
+    const res = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || res.statusText);
+    send(r.text, true, null, r.voice);
+  } catch (err) { alert(err.message); }
+}
+$("#rec-send").addEventListener("click", () => stopRec(true));
+$("#rec-cancel").addEventListener("click", () => stopRec(false));
+
+// ---------------------------------------------------------------- it calls you
+// The server rings the phone with notifications; an open app shows this screen (checked every few seconds,
+// when the app comes back to the front, and when a ringing notification is tapped).
+let RINGING_ID = null;
+async function checkRinging() {
+  if (C || document.hidden) return;
+  const st = await api("/api/call").catch(() => null);
+  const r = st?.ringing;
+  if (r && r.id !== RINGING_ID) showRing(r);
+  else if (!r && RINGING_ID) hideRing();
+}
+function showRing(r) {
+  RINGING_ID = r.id;
+  $("#ring-name").textContent = STATE.assistant_name;
+  $("#ring-avatar").textContent = (STATE.assistant_name || "H").slice(0, 1).toUpperCase();
+  $("#ring-reason").textContent = r.reason || t("ring_calling");
+  $("#ring").hidden = false;
+  document.body.classList.add("in-call");
+}
+function hideRing() {
+  RINGING_ID = null;
+  $("#ring").hidden = true;
+  if (!C) document.body.classList.remove("in-call");
+}
+$("#ring-yes").addEventListener("click", () => { const id = RINGING_ID; hideRing(); if (id) startCall(id); });
+$("#ring-no").addEventListener("click", async () => {
+  const id = RINGING_ID; hideRing();
+  if (id) { await api(`/api/call/${id}/decline`, { method: "POST" }).catch(() => {}); loadMessages(); }
+});
+setInterval(checkRinging, 5000);
+document.addEventListener("visibilitychange", checkRinging);
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "refresh") checkRinging(); });
 
 // ---------------------------------------------------------------- start
 swReg()?.catch(() => {});
@@ -1457,4 +1970,6 @@ swReg()?.catch(() => {});
     await refreshState();
   }
   await loadMessages();
+  syncMic();
+  checkRinging();
 })();

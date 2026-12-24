@@ -16,7 +16,10 @@ For each proposal:
 - "action": "add" or "update" (update = rewrite an existing memory; give its "target_id")
 - "content": one short sentence in the user's language, written as a fact ("Studies math at Binghamton")
 - "kind": "always" only if it is useful in almost every conversation; otherwise "recall"
-- "category": one of profile, people, preferences, school, health_habits, goals, other
+- "category": the most specific fitting group from "Categories in use" (keep the exact spelling; the starter keys
+  profile, people, preferences, school, health_habits, goals, other stay in English). If none fits well, open a new
+  short one (1–3 words, in the user's language) — but only for something that will have more memories later.
+  For an "update", leave category out unless the memory is clearly in the wrong group.
 - "durability": "lasting" (months or more) or "temporary" (days/weeks) — temporary ones are discarded
 - "reason": a few words on why
 

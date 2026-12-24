@@ -23,12 +23,12 @@ MAX_ROUNDS = 4
 
 def _save(turn_id: str, role: str, content: str = "", tool_name: str | None = None,
           tool_data: dict | None = None, error: str | None = None, image: str | None = None,
-          call_id: int | None = None) -> int:
+          call_id: int | None = None, voice: str | None = None) -> int:
     cur = db.execute(
-        "INSERT INTO messages(turn_id, role, content, tool_name, tool_data, error, image, call_id, created_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO messages(turn_id, role, content, tool_name, tool_data, error, image, call_id, voice, created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
         (turn_id, role, content, tool_name, json.dumps(tool_data, ensure_ascii=False) if tool_data else None,
-         error, image, call_id, db.now_iso()))
+         error, image, call_id, voice, db.now_iso()))
     return cur.lastrowid
 
 
@@ -59,7 +59,8 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
-async def turn(user_text: str, image: str | None = None, call_id: int | None = None) -> AsyncIterator[dict]:
+async def turn(user_text: str, image: str | None = None, call_id: int | None = None,
+               voice: str | None = None) -> AsyncIterator[dict]:
     """`image` is an optional data URL (a photo of a class schedule, a flyer, ...).
     `call_id`: this turn happens on a voice call — the reply will be spoken, so the model is told to talk."""
     user_text = user_text.strip()
@@ -74,7 +75,7 @@ async def turn(user_text: str, image: str | None = None, call_id: int | None = N
             yield {"type": "error", "kind": "image", "message": str(e)}
             return
     turn_id = uuid.uuid4().hex[:12]
-    user_id = _save(turn_id, "user", user_text, image=image_name, call_id=call_id)
+    user_id = _save(turn_id, "user", user_text, image=image_name, call_id=call_id, voice=voice)
     yield {"type": "start", "turn_id": turn_id, "user_message_id": user_id, "image": image_name}
 
     model = config.get("chat_model")
@@ -118,10 +119,15 @@ async def turn(user_text: str, image: str | None = None, call_id: int | None = N
                 for c in calls]})
             for c in calls:
                 result = tools.run(c["name"], c["arguments"])
-                _save(turn_id, "tool", tool_name=c["name"], tool_data={"arguments": c["arguments"], "result": result},
-                      call_id=call_id)
-                yield {"type": "tool", "name": c["name"], "arguments": c["arguments"], "result": result}
+                tid = _save(turn_id, "tool", tool_name=c["name"], tool_data={"arguments": c["arguments"], "result": result},
+                            call_id=call_id)
+                yield {"type": "tool", "name": c["name"], "arguments": c["arguments"], "result": result, "id": tid}
                 messages.append(tools.as_tool_message(c["id"], result))
+                if c["name"] == "look_at_screen" and result.get("image"):      # the screenshot goes to the model
+                    raw = (config.DATA_DIR / "uploads" / result["image"]).read_bytes()
+                    messages.append({"role": "user", "content": [
+                        {"type": "text", "text": "(The screenshot of the user's screen you just took.)"},
+                        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(raw).decode()}}]})
             yield {"type": "round_end"}
     except (llm.LLMError, llm.httpx.HTTPError) as e:
         kind = getattr(e, "kind", "network")
@@ -132,3 +138,19 @@ async def turn(user_text: str, image: str | None = None, call_id: int | None = N
 
     yield {"type": "done", "turn_id": turn_id,
            "info": {**info, "first_token_ms": first_token_ms, "total_ms": int((time.monotonic() - t0) * 1000)}}
+
+
+MAX_VOICE_BYTES = 4 * 1024 * 1024        # 16 kHz mono WAV ≈ 2 minutes
+
+
+def save_voice(data: bytes) -> str:
+    """The user's voice message → data/uploads/voice-….wav. Returns the file name."""
+    if not data or data[:4] != b"RIFF":
+        raise ValueError("not a WAV recording")
+    if len(data) > MAX_VOICE_BYTES:
+        raise ValueError("recording too long")
+    folder = config.DATA_DIR / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"voice-{uuid.uuid4().hex[:12]}.wav"
+    (folder / name).write_bytes(data)
+    return name

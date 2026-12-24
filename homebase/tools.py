@@ -7,10 +7,11 @@ Results go back to the model as a `tool` message and to the UI as a small card.
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import datetime
 from typing import Callable
 
-from . import alarms, config, i18n, memory, pantry, push, schedule
+from . import alarms, config, i18n, memory, pantry, push, schedule, screen
 from .calendars import apple
 
 SPECS: list[dict] = []
@@ -193,6 +194,32 @@ def _start_timer(minutes, label=""):
     a = alarms.add("timer", minutes=minutes, label=label, by="assistant")
     lab = f" · {a['label']}" if a["label"] else ""
     return {"ok": True, "message": i18n.t("timer_card", n=a["minutes"], label=lab), "alarm": a}
+
+
+@tool("send_voice", "Send the user a short voice message (they hear it in your voice). Use it when they sent you a "
+      "voice message, to say good morning / good night, or when they ask to hear you. One or two spoken sentences, "
+      "plain words, no emoji or lists. Don't repeat the same words as text.",
+      {"text": {"type": "string", "description": "Exactly what you say"}}, ["text"])
+def _send_voice(text):
+    text = " ".join(str(text or "").split())[:400]
+    if not text:
+        raise ValueError("empty voice message")
+    return {"ok": True, "message": text, "voice": True}
+
+
+@tool("look_at_screen", "Take a screenshot of the user's computer screen and look at it. Use it ONLY when the user asks "
+      "you in this message to look at their screen / computer / what they're working on — never on your own. After it "
+      "runs you get the picture; describe only what helps with their question.", {}, [])
+def _look_at_screen():
+    if config.get("screen_look") != "1":
+        return {"ok": False, "message": i18n.t("screen_off")}
+    if not screen.available():
+        return {"ok": False, "message": i18n.t("screen_unavailable")}
+    try:
+        name = screen.capture()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "message": i18n.t("screen_failed", e=e)}
+    return {"ok": True, "message": i18n.t("screen_looked", name=config.get("assistant_name")), "image": name}
 
 
 def run(name: str, arguments: dict) -> dict:

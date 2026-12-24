@@ -16,6 +16,9 @@ Runs once a minute (`tick`). Two kinds of output, both saved into the chat and p
     and the last check-in got a reply (never two unanswered in a row).
     Then the chat model writes the message in the assistant's own voice — or answers SKIP.
 
+  * Weather — free, no model call. Once a day, in the first hours after quiet time, a heads-up
+    only if today needs one (rain/snow likely, very cold, very hot). See weather.py.
+
 Every reminder / moment is recorded in `notices`, so nothing is sent twice, even after a restart.
 """
 from __future__ import annotations
@@ -23,7 +26,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, time, timedelta, timezone
 
-from . import call, config, context, db, i18n, llm, push, schedule
+from . import call, config, context, db, i18n, llm, push, schedule, weather
 
 ACTIVE_MIN = 20            # the user wrote this recently → they're chatting, don't interrupt
 AFTER_MIN, AFTER_MAX = 10, 90
@@ -120,6 +123,24 @@ def due_reminders(now: datetime) -> list[tuple[str, str]]:
     return out
 
 
+# ---- weather ---------------------------------------------------------------------------------
+async def weather_alert(now: datetime) -> str | None:
+    """Today's weather heads-up, once, in the first 3 hours after quiet time — only when it's worth one."""
+    daily = config.get("weather_daily") == "1"
+    if not (daily or config.get("weather_alert") == "1") or not weather.cached():
+        return None                         # no forecast yet → try again next minute
+    morning = _at(day_start(now).date(), _hm("quiet_end"))
+    key = f"wx:{morning.date()}"
+    if not morning <= now < morning + timedelta(hours=3) or seen(key):
+        return None
+    mark(key)
+    text = weather.daily_brief() if daily else weather.morning_alert()
+    if text:
+        _save(text, "notice", "weather")
+        await push.send(config.get("assistant_name"), text, tag="weather")
+    return text
+
+
 # ---- check-ins ---------------------------------------------------------------------------------
 def moments(now: datetime) -> list[tuple[str, str, str]]:
     """[(notice key, kind, hint for the model)] that are open right now, most specific first."""
@@ -162,6 +183,12 @@ def _tomorrow_has_something(now: datetime) -> bool:
                for td in schedule.open_todos())
 
 
+def can_call(now: datetime) -> bool:
+    """The assistant may phone the user instead of texting: switched on, under today's cap, nothing ringing."""
+    return (config.get("call_out") == "1" and not call.active() and not call.RINGING
+            and call.calls_from_it_today(_utc(day_start(now))) < config.get_int("call_out_max"))
+
+
 def can_check_in(now: datetime) -> bool:
     return (config.get("proactive") == "1" and not in_quiet(now)
             and sent_today(now) < config.get_int("proactive_max")
@@ -180,11 +207,15 @@ async def compose(kind: str, hint: str, now: datetime) -> str | None:
     msgs = [{"role": "system", "content": context.system_text()}] + context.history()
     lang_name = i18n.LANGUAGES[i18n.lang()]
     note = (f"(Automatic check-in — not a message from the user. Why now: {hint}\n\n"
-            f"<context>\n{schedule.agenda_block(now)}\n</context>\n\n"
+            f"<context>\n{schedule.agenda_block(now)}\n{weather.context_line()}\n</context>\n\n"
             "If there is something short and genuinely useful or kind to say right now, write exactly the "
             f"message to send: 1–2 sentences, plain text, in {lang_name} unless the conversation is in another "
             "language. Don't recite the schedule or repeat advice you already gave. "
-            "If nothing is worth saying, reply with just: SKIP)")
+            "If nothing is worth saying, reply with just: SKIP"
+            + (" If hearing your voice would clearly be better than a text right now (they seem down or stressed, "
+               "something worth talking through, a big day just ended), you may instead call them: reply with just "
+               "CALL: <why, a few words>. Rarely — most check-ins should be a text." if can_call(now) else "")
+            + ")")
     if msgs[-1]["role"] == "user":
         msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + "\n\n" + note}
     else:
@@ -197,7 +228,7 @@ async def compose(kind: str, hint: str, now: datetime) -> str | None:
 # ---- the loop body -------------------------------------------------------------------------------
 async def tick(now: datetime | None = None) -> dict:
     now = now or schedule.now()
-    did = {"reminders": 0, "checkin": None}
+    did = {"reminders": 0, "checkin": None, "weather": None}
     name = config.get("assistant_name")
     if config.get("reminders") == "1":
         for key, text in due_reminders(now):
@@ -207,6 +238,9 @@ async def tick(now: datetime | None = None) -> dict:
             _save(text, "notice", "reminder")
             await push.send(name, text, tag=key)
             did["reminders"] += 1
+    if weather.configured():
+        await weather.refresh()
+        did["weather"] = await weather_alert(now)
     if can_check_in(now):
         for key, kind, hint in moments(now):
             if seen(key):
@@ -217,7 +251,10 @@ async def tick(now: datetime | None = None) -> dict:
             except Exception as e:  # noqa: BLE001 — a failed check-in must never stop reminders
                 print(f"[proactive] {kind}: {e}")
                 break
-            if text:
+            if text and text.upper().startswith("CALL:") and can_call(now):
+                await call.ring(text[5:].strip())
+                did["checkin"] = "call"
+            elif text and not text.upper().startswith("CALL:"):
                 _save(text, "assistant", "proactive")
                 await push.send(name, text, tag="checkin")
                 did["checkin"] = kind
